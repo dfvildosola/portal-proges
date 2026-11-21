@@ -202,4 +202,19 @@ Las rutas no importan `integraciones/odoo.ts` ni `drive.ts` directo: los piden a
 
 ## Producción (Railway)
 
-La API corre en Railway con `apps/api/railway.json`. El servicio usa la raíz del repo como carpeta (para que se instalen los workspaces) y esa ruta como archivo de configuración. Antes de publicar cada versión corre `npm run migrar-produccion -w @proges/db`: solo migra en el ambiente `production` y, si falla, Railway no publica y sigue la versión anterior. Arranca con `npm run inicio -w @proges/api` y Railway revisa `/v1/salud`. Variables: `DATABASE_URL` (Neon con pooling), `DIRECT_URL` (Neon directa, para migrar), `CLERK_SECRET_KEY`, `ODOO_*`, `GOOGLE_SERVICE_ACCOUNT_*`. `PORT` lo pone Railway.
+La API corre en Railway: proyecto `proges` (cuenta de RASA), servicio `api`, ambiente `production`, región de Virginia (la misma de la base de Neon). Su dirección es https://api-production-35ee1e59.up.railway.app. Publica sola cada vez que se sube `main` con cambios en `apps/api/`, `packages/` o los `package.json`.
+
+La configuración vive en el propio servicio. Railway ya no acepta `railway.json` en servicios nuevos (2026-11-20).
+- **Carpeta:** la raíz del repo, para que se instalen los workspaces.
+- **Antes de publicar:** `npm run migrar-produccion -w @proges/db`. Solo migra en el ambiente `production`. Si falla, Railway no publica y sigue la versión anterior.
+- **Arranque:** `npm run inicio -w @proges/api`.
+- **Revisión de salud:** `/v1/salud`.
+- **Publica con cambios en:** `/apps/api/**`, `/packages/**`, `/package.json` y `/package-lock.json`.
+
+Variables: `DATABASE_URL` (Neon con pooling), `DIRECT_URL` (Neon directa, para migrar), `CLERK_SECRET_KEY`, `ODOO_*`, `GOOGLE_SERVICE_ACCOUNT_*`. `PORT` lo pone Railway.
+
+**Correr un script contra producción** (crear un usuario, la carga inicial): desde la raíz del repo en el Mac, con las variables de Railway. Al servicio hay que nombrarlo por su id: por nombre, el CLI de Railway responde «Service 'api' not found».
+
+```
+railway run --service 6e3fd874-60cb-4fbf-aadc-f22556413312 --environment production --project b479a559-5981-4f09-871c-247be34baf7e -- npx tsx packages/db/scripts/crear-usuario.ts --email … --nombre "…" --admin
+```

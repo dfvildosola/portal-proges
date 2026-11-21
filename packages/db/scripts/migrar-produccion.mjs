@@ -1,7 +1,7 @@
 // Aplica las migraciones pendientes en la base de producción antes de publicar una versión nueva
 // de la API (ADR 0016, que reemplaza al 0009 en esto).
 //
-// Lo corre Railway como «pre-deploy» (apps/api/railway.json): después de armar la versión nueva
+// Lo corre Railway como «pre-deploy» (configurado en el servicio `api`; ver apps/api/LEEME.md): después de armar la versión nueva
 // y antes de soltar la anterior. Si una migración falla, Railway no publica y sigue andando la
 // versión anterior.
 //

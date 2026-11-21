@@ -29,8 +29,8 @@ La base de desarrollo es `proges_dev`, en el Postgres del Mac (el mismo que usa 
 
 Nada de la v7 está publicado todavía; los pasos están en `PENDIENTES.md`.
 
-- **La API** corre en Railway. Antes de publicar cada versión, Railway aplica las migraciones pendientes (`apps/api/railway.json` → `packages/db/scripts/migrar-produccion.mjs`, con `DIRECT_URL`). Si falta esa dirección o una migración falla, no publica.
-- **La web** corre en Vercel, con la raíz en `apps/web`.
+- **La API** corre en Railway. Antes de publicar cada versión, Railway aplica las migraciones pendientes (paso previo del servicio → `packages/db/scripts/migrar-produccion.mjs`, con `DIRECT_URL`; detalle en «Producción» de `apps/api/LEEME.md`). Si falta esa dirección o una migración falla, no publica.
+- **La web** corre en Vercel (proyecto `proges`, https://proges.vercel.app), con la raíz en `apps/web`.
 - **La base** de producción es el proyecto de Neon `neon-apricot-pendant` (ADR 0005).
 
 Como mezclar y publicar ya migra producción, las migraciones se revisan antes de mezclar.
