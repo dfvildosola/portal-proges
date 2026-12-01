@@ -35,18 +35,38 @@ model Maestro {
   @@index([organizationId])
 }
 
-// La orden de venta de Odoo que el dueño aprobó (S00047). Se trae por su número; el portal
-// nunca escribe en Odoo. `facturado` es lo que ya se le facturó al dueño (los anticipos).
+// En qué está la orden en Odoo, la última vez que se trajo (ADR 0018). En Odoo un presupuesto y
+// una orden son el mismo documento (el mismo S000xx) en distintos estados.
+enum EstadoOrden {
+  PRESUPUESTO // borrador: todavía no es una oferta, así que el dueño no lo ve
+  ENVIADO // el presupuesto se le mandó al dueño y espera su aprobación
+  CONFIRMADA // el dueño la aprobó
+  CANCELADA // se anuló en Odoo: el servicio la puede soltar (desenlazar)
+}
+
+// Cuánto de la orden se le facturó al dueño, según Odoo. Facturada entera = trabajo terminado.
+enum FacturacionOrden {
+  NADA // todavía no hay nada que facturar
+  POR_FACTURAR
+  FACTURADA
+}
+
+// La orden de venta de Odoo de un servicio (S00047): el presupuesto que se le hizo al dueño y,
+// cuando lo aprueba, la orden. Se trae por su número; el portal nunca escribe en Odoo.
+// `facturado` es lo que ya se le facturó al dueño con anticipos (lo usa la obra).
 model OrdenDueno {
-  id                String   @id @default(cuid())
+  id                String           @id @default(cuid())
   organizationId    String
-  servicioEnCursoId String   @unique
+  servicioEnCursoId String           @unique
   numero            String // «S00047»
   odooOrderId       Int
-  total             Decimal  @db.Decimal(14, 2) // sin impuesto
-  moneda            Currency @default(CLP)
-  facturado         Decimal  @default(0) @db.Decimal(14, 2)
-  traidaEl          DateTime @default(now())
+  total             Decimal          @db.Decimal(14, 2) // sin impuesto
+  moneda            Currency         @default(CLP)
+  facturado         Decimal          @default(0) @db.Decimal(14, 2)
+  // Las órdenes enlazadas antes de guardar el estado quedan CONFIRMADA y NADA; «Actualizar» las corrige.
+  estado            EstadoOrden      @default(CONFIRMADA)
+  facturacion       FacturacionOrden @default(NADA)
+  traidaEl          DateTime         @default(now())
 
   servicioEnCurso ServicioEnCurso @relation(fields: [servicioEnCursoId], references: [id], onDelete: Cascade)
   partidas        Partida[]

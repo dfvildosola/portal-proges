@@ -8,6 +8,7 @@ export * from "./equipo";
 export * from "./propiedades";
 export * from "./trabajo";
 export * from "./obra";
+export * from "./orden";
 export * from "./venta";
 export * from "./cartera";
 export * from "./config";
