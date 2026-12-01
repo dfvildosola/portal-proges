@@ -1,10 +1,11 @@
 // Repartir: la mesa de la jefatura para decidir quién hace qué. De arriba abajo: los pedidos de
-// clientes por revisar, los servicios sin responsable y el tablero de tareas de la semana por
+// clientes por revisar, los presupuestos de Odoo sin servicio, los servicios sin responsable y el tablero de tareas de la semana por
 // persona. Todo se pide a la vez y cada bloque se guarda con su propia acción.
 import type { Metadata } from "next";
 import type {
   Catalogo,
   EquipoRespuesta,
+  OrdenesSinEnlazar,
   PedidoEquipo,
   Pedidos,
   PropiedadesPagina,
@@ -18,6 +19,7 @@ import { fechaDelDia, hoyChile } from "@/lib/formato";
 import { DialogoAbrirServicio } from "./dialogo-abrir-servicio";
 import { DialogoNuevaTarea } from "./dialogo-nueva-tarea";
 import { PedidosPorRevisar } from "./pedidos-por-revisar";
+import { PresupuestosSinServicio } from "./presupuestos-sin-servicio";
 import { ServiciosSinResponsable } from "./servicios-sin-responsable";
 import { TableroDeTareas } from "./tablero-de-tareas";
 
@@ -26,13 +28,15 @@ type TareasSemana = Extract<TareasRespuesta, { vista: "semana" }>;
 export const metadata: Metadata = { title: "Repartir" };
 
 export default async function Pagina() {
-  const [semana, tablero, pedidos, equipo, catalogo, propiedades] = await Promise.all([
+  const [semana, tablero, pedidos, equipo, catalogo, propiedades, ordenesSinEnlazar] = await Promise.all([
     pedir<TareasSemana>("/v1/tareas", { consulta: { vista: "semana" } }),
     pedir<ServiciosTablero>("/v1/servicios", { consulta: { vista: "tablero" } }),
     pedir<Pedidos>("/v1/pedidos"),
     pedir<EquipoRespuesta>("/v1/equipo"),
     pedir<Catalogo>("/v1/catalogo"),
     pedir<PropiedadesPagina>("/v1/propiedades", { consulta: { porPagina: 100 } }),
+    // Siempre responde 200: si Odoo falla, trae `odooError` y la sección lo dice sin romper la página.
+    pedir<OrdenesSinEnlazar>("/v1/odoo/ordenes-sin-enlazar"),
   ]);
 
   const personas = equipo.items;
@@ -55,6 +59,7 @@ export default async function Pagina() {
       </EncabezadoDePagina>
 
       <PedidosPorRevisar pedidos={pedidosDelEquipo} catalogo={catalogo.items} personas={personas} />
+      <PresupuestosSinServicio ordenes={ordenesSinEnlazar} propiedades={propiedades.items} catalogo={catalogo.items} personas={personas} />
       <ServiciosSinResponsable servicios={sinResponsable} personas={personas} />
 
       <Seccion titulo="Tareas de la semana por persona">

@@ -9,7 +9,10 @@ import type * as odoo from "./odoo";
 import type * as drive from "./drive";
 
 // Odoo, solo lectura (ver la promesa al comienzo de odoo.ts).
-export type Odoo = Pick<typeof odoo, "leerOrden" | "buscarProveedores" | "leerProveedor" | "facturasDeProveedor" | "leerFacturas">;
+export type Odoo = Pick<
+  typeof odoo,
+  "leerOrden" | "ordenesVivas" | "buscarProveedores" | "leerProveedor" | "facturasDeProveedor" | "leerFacturas"
+>;
 
 // Los archivos (fotos y PDF) en el Drive de cada propiedad. `idDeCarpeta` y `esIdDeArchivo` no van
 // aquí: no hablan con Drive, son funciones puras que se importan directo.

@@ -23,7 +23,16 @@ import { PresupuestosObra } from "./presupuestos-obra";
 import { ResumenObra } from "./resumen-obra";
 import { VistaObraDueno } from "./vista-obra-dueno";
 
-export async function PanelObra({ servicioId, modo }: { servicioId: string; modo: "equipo" | "dueno" }) {
+export async function PanelObra({
+  servicioId,
+  modo,
+  numeroInicial,
+}: {
+  servicioId: string;
+  modo: "equipo" | "dueno";
+  /** El número de orden que viene de Repartir (`?orden=S00086`): llega ya escrito en el formulario de la orden. */
+  numeroInicial?: string;
+}) {
   const ruta = `/v1/servicios/${encodeURIComponent(servicioId)}/obra`;
   let obra: ObraRespuesta;
   try {
@@ -69,7 +78,7 @@ export async function PanelObra({ servicioId, modo }: { servicioId: string; modo
       <div className="flex flex-col gap-3">
         {obra.odooError && <ErrorDeCarga mensaje={`No se pudo leer Odoo: ${obra.odooError} Las facturas se muestran sin su estado.`} />}
         <ResumenObra obra={obra} editable={editable} />
-        <OrdenObra servicioId={obra.servicioId} orden={obra.orden} editable={editable} />
+        <OrdenObra servicioId={obra.servicioId} orden={obra.orden} editable={editable} numeroInicial={numeroInicial} />
         <PartidasObra servicioId={obra.servicioId} partidas={obra.partidas} maestros={maestrosActivos} equipo={personas} editable={editable} />
         <PresupuestosObra
           servicioId={obra.servicioId}

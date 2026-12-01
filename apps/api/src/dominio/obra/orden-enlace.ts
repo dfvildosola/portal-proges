@@ -1,23 +1,39 @@
-// Traer la orden de Odoo a un servicio: revisar, enlazar y volver a traer (ADR 0012, ADR 0014).
+// Traer la orden de Odoo a un servicio: revisar, enlazar, volver a traer y desenlazar (ADR 0012,
+// 0014 y 0018).
 //
 // Piensa en copiar a mano una cotización: primero la lees entera y confirmas que es del cliente
 // correcto (revisar, no escribe nada); después la copias (enlazar). Odoo no se toca nunca: solo se
 // lee. La orden se vuelve a leer de Odoo en cada paso: lo que se mostró en pantalla no se da por
-// bueno. Las reglas de comparación (cuenta analítica, qué partidas son nuevas o quedaron quitadas)
-// viven en orden-odoo.ts como funciones puras.
+// bueno. Las reglas de comparación (cuenta analítica, qué líneas son nuevas o quedaron quitadas,
+// qué estado es cuál) viven en orden-odoo.ts como funciones puras.
+//
+// Nada de esto mira el tipo del servicio: una obra, una venta o una administración enlazan su
+// orden igual (ADR 0018). En una obra las líneas son partidas con avance; en lo demás, una lista.
 import { db } from "@proges/db";
 import type * as contrato from "@proges/contrato";
 import { ErrorApi } from "../../errores";
 import type { OrdenOdoo } from "../../integraciones/odoo";
 import type { Odoo } from "../../integraciones/tipos";
 import { aMonto } from "../../util/al-contrato";
-import { compararCuenta, planDeOrden, type PartidaExistente, type PlanDeOrden } from "./orden-odoo";
+import {
+  codigosDeCuentas,
+  compararCuenta,
+  estadoDeOrden,
+  facturacionDeOrden,
+  planDeOrden,
+  type PartidaExistente,
+  type PlanDeOrden,
+} from "./orden-odoo";
 import { exigirAbierto, type servicioParaEscribir } from "./permisos-obra";
 
 type ServicioCargado = Awaited<ReturnType<typeof servicioParaEscribir>>["servicio"];
 
-// Lee la orden en Odoo. Una orden que no existe es 404 con el campo `numero`; Odoo caído, 502.
-async function traerOrden(odoo: Odoo, numero: string): Promise<OrdenOdoo> {
+// Lo que se lee de Odoo, con el estado y la facturación ya en las palabras del portal.
+type OrdenLeida = { orden: OrdenOdoo; estado: contrato.EstadoOrden; facturacion: contrato.FacturacionOrden };
+
+// Lee la orden en Odoo, en cualquier estado. Una orden que no existe es 404 con el campo `numero`;
+// Odoo caído, o un estado que el portal no conoce, 502.
+async function traerOrden(odoo: Odoo, numero: string): Promise<OrdenLeida> {
   let orden: OrdenOdoo;
   try {
     orden = await odoo.leerOrden(numero);
@@ -26,11 +42,21 @@ async function traerOrden(odoo: Odoo, numero: string): Promise<OrdenOdoo> {
     if (/^No existe la orden/.test(mensaje)) throw new ErrorApi(404, mensaje, { numero: mensaje });
     throw new ErrorApi(502, `Odoo no respondió: ${mensaje}`);
   }
-  if (orden.estado === "cancel") {
-    const mensaje = `La orden ${orden.numero} está cancelada en Odoo.`;
-    throw new ErrorApi(409, mensaje, { numero: mensaje });
+  try {
+    return { orden, estado: estadoDeOrden(orden.estado), facturacion: facturacionDeOrden(orden.facturacion) };
+  } catch (e) {
+    throw new ErrorApi(502, `${orden.numero}: ${e instanceof Error ? e.message : "Odoo entregó algo que el portal no entiende."}`);
   }
-  return orden;
+}
+
+// La orden que está en Odoo con ese número tiene que ser la misma que se enlazó (mismo id).
+function exigirMismaOrden(leida: OrdenLeida, odooOrderId: number): void {
+  if (leida.orden.id !== odooOrderId) {
+    throw new ErrorApi(
+      409,
+      `En Odoo, ${leida.orden.numero} ya no es la misma orden que se enlazó. Avísale a quien administra el portal.`,
+    );
+  }
 }
 
 // Una orden se enlaza a un solo servicio.
@@ -51,11 +77,11 @@ async function exigirOrdenLibre(servicio: ServicioCargado, orden: OrdenOdoo): Pr
   }
 }
 
-function avisosDeOrden(orden: OrdenOdoo, plan: PlanDeOrden): string[] {
+// Lo que el equipo tiene que saber antes de confirmar.
+function avisosDeOrden(estado: contrato.EstadoOrden, plan: PlanDeOrden): string[] {
   const avisos: string[] = [];
-  if (orden.estado !== "sale" && orden.estado !== "done") {
-    avisos.push(`La orden todavía no está confirmada en Odoo (estado «${orden.estado}»): puede cambiar.`);
-  }
+  if (estado === "PRESUPUESTO") avisos.push("Es un presupuesto en borrador: el dueño no lo verá hasta que se le envíe.");
+  if (estado === "ENVIADO") avisos.push("Es un presupuesto enviado, todavía sin aprobar: puede cambiar.");
   if (plan.totalPartidas === 0) avisos.push("La orden no tiene líneas de trabajo.");
   return avisos;
 }
@@ -70,27 +96,29 @@ function planOError(orden: OrdenOdoo, existentes: PartidaExistente[]): PlanDeOrd
   }
 }
 
-async function revisionDe(servicio: ServicioCargado, orden: OrdenOdoo, plan: PlanDeOrden): Promise<contrato.OrdenRevision> {
+async function revisionDe(servicio: ServicioCargado, leida: OrdenLeida, plan: PlanDeOrden): Promise<contrato.OrdenRevision> {
+  const { orden } = leida;
   // Las propiedades del mismo cliente: una cuenta puede cubrir dos deptos.
   const delCliente = await db.property.findMany({
     where: { organizationId: servicio.organizationId },
     select: { id: true, direccion: true, rolSII: true, odooCuentaAnalitica: true },
   });
-  const veredicto = compararCuenta(orden.cuentaAnalitica, servicio.property, delCliente);
+  const veredicto = compararCuenta(orden.cuentasAnaliticas, servicio.property, delCliente);
   return {
     numero: orden.numero,
     clienteOdoo: orden.cliente,
-    estadoOdoo: orden.estado,
+    estado: leida.estado,
+    facturacion: leida.facturacion,
     total: aMonto(plan.total, plan.moneda),
     facturadoAlDueno: aMonto(plan.facturado, plan.moneda),
     anticipos: plan.anticipos,
     recintos: plan.recintos,
     partidas: plan.totalPartidas,
-    cuentaAnalitica: orden.cuentaAnalitica?.codigo ?? null,
+    cuentasAnaliticas: codigosDeCuentas(orden.cuentasAnaliticas),
     propiedad: servicio.property.direccion,
     veredicto: veredicto.tipo,
     mensajeCuenta: veredicto.mensaje,
-    avisos: avisosDeOrden(orden, plan),
+    avisos: avisosDeOrden(leida.estado, plan),
   };
 }
 
@@ -103,15 +131,23 @@ export async function revisarOEnlazarOrden(
   confirmar: boolean,
 ): Promise<contrato.OrdenRespuesta> {
   exigirAbierto(servicio.estado);
-  const orden = await traerOrden(odoo, numero);
+  const leida = await traerOrden(odoo, numero);
+  const { orden } = leida;
+  // Una cancelada no se enlaza: ya no corre. (Si se cancela después de enlazarla, se desenlaza.)
+  if (leida.estado === "CANCELADA") {
+    const mensaje = `La orden ${orden.numero} está cancelada en Odoo.`;
+    throw new ErrorApi(409, mensaje, { numero: mensaje });
+  }
   await exigirOrdenLibre(servicio, orden);
   const plan = planOError(orden, []);
-  const revision = await revisionDe(servicio, orden, plan);
+  const revision = await revisionDe(servicio, leida, plan);
   if (!confirmar) return { enlazada: false, revision, mensaje: null };
 
   const orgId = servicio.organizationId;
-  // Si la propiedad aún no tiene su cuenta analítica, queda guardada para la próxima orden.
-  const cuenta = orden.cuentaAnalitica?.codigo ?? null;
+  // Si la propiedad aún no tiene su cuenta analítica y la orden trae una sola, queda guardada para
+  // la próxima orden. Si trae varias (cubre varias unidades), no se adivina cuál es la de esta.
+  const codigos = codigosDeCuentas(orden.cuentasAnaliticas);
+  const cuenta = codigos.length === 1 ? codigos[0] : null;
   const guardarCuenta = !servicio.property.odooCuentaAnalitica && cuenta !== null;
 
   try {
@@ -130,6 +166,8 @@ export async function revisarOEnlazarOrden(
           total: plan.total,
           moneda: plan.moneda,
           facturado: plan.facturado,
+          estado: leida.estado,
+          facturacion: leida.facturacion,
         },
       });
       await tx.partida.createMany({
@@ -153,21 +191,32 @@ export async function revisarOEnlazarOrden(
     if ((e as { code?: string }).code === "P2002") throw new ErrorApi(409, "Este servicio ya tiene una orden enlazada.");
     throw e;
   }
-  return { enlazada: true, revision, mensaje: `Orden ${orden.numero} enlazada: ${plan.nuevas.length} partidas.` };
+  return { enlazada: true, revision, mensaje: `Orden ${orden.numero} enlazada: ${plan.nuevas.length} líneas.` };
 }
 
-// Pone al día lo que Odoo cambió sin perder avance, recepción ni maestro.
+// Pone al día lo que Odoo cambió sin perder avance, recepción ni maestro. También trae de nuevo el
+// estado y la facturación: así el portal sabe si el presupuesto ya se envió, se confirmó, se
+// facturó o se canceló.
 export async function actualizarOrden(odoo: Odoo, servicio: ServicioCargado): Promise<contrato.OrdenActualizada> {
   exigirAbierto(servicio.estado);
   if (!servicio.orden) throw new ErrorApi(409, "Este servicio todavía no tiene una orden enlazada.");
   const ordenId = servicio.orden.id;
 
-  const orden = await traerOrden(odoo, servicio.orden.numero);
-  if (orden.id !== servicio.orden.odooOrderId) {
-    throw new ErrorApi(
-      409,
-      `En Odoo, ${orden.numero} ya no es la misma orden que se enlazó. Avísale a quien administra el portal.`,
-    );
+  const leida = await traerOrden(odoo, servicio.orden.numero);
+  exigirMismaOrden(leida, servicio.orden.odooOrderId);
+  const { orden, estado, facturacion } = leida;
+
+  // Cancelada en Odoo: no es un error, es una noticia. Se guarda el estado y las líneas se dejan
+  // como estaban (pueden tener trabajo encima); el equipo decide si la desenlaza.
+  if (estado === "CANCELADA") {
+    await db.ordenDueno.update({ where: { id: ordenId }, data: { estado, facturacion, traidaEl: new Date() } });
+    return {
+      nuevas: 0,
+      cambiadas: 0,
+      quitadasEnOdoo: 0,
+      estado,
+      mensaje: `La orden ${orden.numero} está cancelada en Odoo. Si ya no corre para este servicio, se puede desenlazar.`,
+    };
   }
 
   const filas = await db.partida.findMany({ where: { ordenId, servicioEnCursoId: servicio.id } });
@@ -190,7 +239,7 @@ export async function actualizarOrden(odoo: Odoo, servicio: ServicioCargado): Pr
     async (tx) => {
       await tx.ordenDueno.update({
         where: { id: ordenId },
-        data: { total: plan.total, moneda: plan.moneda, facturado: plan.facturado, traidaEl: new Date() },
+        data: { total: plan.total, moneda: plan.moneda, facturado: plan.facturado, estado, facturacion, traidaEl: new Date() },
       });
       if (plan.nuevas.length > 0) {
         await tx.partida.createMany({
@@ -215,13 +264,79 @@ export async function actualizarOrden(odoo: Odoo, servicio: ServicioCargado): Pr
   );
 
   const partes: string[] = [];
-  if (plan.nuevas.length > 0) partes.push(`${plan.nuevas.length} partidas nuevas`);
+  if (plan.nuevas.length > 0) partes.push(`${plan.nuevas.length} líneas nuevas`);
   if (plan.actualizadas.length > 0) partes.push(`${plan.actualizadas.length} cambiadas`);
   if (plan.quitadas.length > 0) partes.push(`${plan.quitadas.length} quitadas en Odoo`);
   return {
     nuevas: plan.nuevas.length,
     cambiadas: plan.actualizadas.length,
     quitadasEnOdoo: plan.quitadas.length,
+    estado,
     mensaje: partes.length > 0 ? `Orden al día: ${partes.join(", ")}.` : "La orden ya estaba al día.",
   };
+}
+
+// ----------------------------------------------------------------------------
+// Desenlazar una orden cancelada (ADR 0018 §5)
+// ----------------------------------------------------------------------------
+
+const COMO_ESTA: Record<Exclude<contrato.EstadoOrden, "CANCELADA">, string> = {
+  PRESUPUESTO: "es un presupuesto en borrador",
+  ENVIADO: "es un presupuesto enviado",
+  CONFIRMADA: "está confirmada",
+};
+
+// Lo que una línea tiene encima y se perdería al borrarla. Vacío = se puede borrar sin perder nada.
+function trabajoEncima(p: { avance: number; recepcion: string; maestroId: string | null; _count: { fotos: number; presupuestos: number } }): string[] {
+  const hay: string[] = [];
+  if (p.avance > 0) hay.push(`avance ${p.avance} %`);
+  if (p.recepcion !== "PENDIENTE") hay.push("recepción");
+  if (p.maestroId) hay.push("maestro");
+  if (p._count.fotos > 0) hay.push("fotos");
+  if (p._count.presupuestos > 0) hay.push("presupuesto de maestro");
+  return hay;
+}
+
+// Suelta la orden del servicio y borra sus líneas. Solo si Odoo dice, ahora mismo, que está
+// cancelada (lo guardado puede estar viejo), y solo si ninguna línea tiene trabajo encima: borrar
+// una línea con avance o fotos perdería ese trabajo sin aviso.
+export async function desenlazarOrden(odoo: Odoo, servicio: ServicioCargado): Promise<contrato.OrdenDesenlazada> {
+  exigirAbierto(servicio.estado);
+  if (!servicio.orden) throw new ErrorApi(409, "Este servicio no tiene una orden enlazada.");
+  const { id: ordenId, numero, odooOrderId } = servicio.orden;
+
+  const leida = await traerOrden(odoo, numero);
+  exigirMismaOrden(leida, odooOrderId);
+  if (leida.estado !== "CANCELADA") {
+    throw new ErrorApi(
+      409,
+      `La orden ${numero} no está cancelada en Odoo (${COMO_ESTA[leida.estado]}). Solo se desenlaza una orden cancelada: anúlala primero en Odoo.`,
+    );
+  }
+
+  const borradas = await db.$transaction(async (tx) => {
+    // Se mira dentro de la transacción: si alguien marca avance mientras tanto, no se borra.
+    const lineas = await tx.partida.findMany({
+      where: { ordenId, servicioEnCursoId: servicio.id },
+      orderBy: { posicion: "asc" },
+      select: { descripcion: true, avance: true, recepcion: true, maestroId: true, _count: { select: { fotos: true, presupuestos: true } } },
+    });
+    const conTrabajo = lineas.map((l) => ({ descripcion: l.descripcion, hay: trabajoEncima(l) })).filter((l) => l.hay.length > 0);
+    if (conTrabajo.length > 0) {
+      const ejemplos = conTrabajo
+        .slice(0, 3)
+        .map((l) => `«${l.descripcion}» (${l.hay.join(", ")})`)
+        .join("; ");
+      const cuantas = conTrabajo.length === 1 ? "Una línea tiene" : `${conTrabajo.length} líneas tienen`;
+      throw new ErrorApi(
+        409,
+        `No se puede desenlazar la orden ${numero}: ${cuantas} trabajo encima que se perdería: ${ejemplos}. Deja la orden enlazada o quita ese trabajo primero.`,
+      );
+    }
+    // Las líneas de la orden se borran solas con ella (en la base, «en cascada»).
+    await tx.ordenDueno.delete({ where: { id: ordenId } });
+    return lineas.length;
+  });
+
+  return { mensaje: `Orden ${numero} desenlazada: se borraron sus ${borradas} líneas.` };
 }

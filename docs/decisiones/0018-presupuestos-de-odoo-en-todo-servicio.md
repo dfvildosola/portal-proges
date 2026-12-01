@@ -10,7 +10,7 @@ En Odoo, un **presupuesto** y una **orden** son el mismo papel, con el mismo fol
 
 Lo que había el 2026-12-01 en Odoo (79 órdenes, leídas sin tocar nada):
 
-- **Hay 9 presupuestos abiertos**: 8 en borrador y 1 enviado. El S00086 de Monjitas 550 se creó ese mismo día.
+- **Hay 9 presupuestos abiertos**: 8 en borrador y 1 enviado. El S00086 (Agustinas 715, depto 708, cuyo dueño es Inversiones Monjitas 550) se creó ese mismo día.
 - **Las comisiones de corretaje (SC-600) están en unas 35 órdenes**, y casi todas se facturan apenas se cierra el negocio. El trabajo que gana la comisión (visitas, ofertas, negociación) es el mismo servicio de venta o arriendo.
 - **Muchas órdenes mezclan familias**: la S00030 lleva comisión, investigación de títulos y aseo.
 - **La cuenta analítica (el código de la propiedad) está en cada línea**, no en la cabecera de la orden. El portal la buscaba en la cabecera, que siempre viene vacía, así que el aviso «calza con esta propiedad» nunca funcionaba. 70 de las 79 órdenes la traen en sus líneas, y 4 traen varias cuentas, porque cubren varias unidades.
@@ -26,6 +26,7 @@ Hasta acá, el portal solo dejaba enlazar la orden en un servicio de tipo Obra, 
 5. **Una orden cancelada en Odoo se puede desenlazar.** Se borran el enlace y sus líneas, pero solo si ninguna línea tiene trabajo encima: avance, recepción, maestro, fotos o presupuesto de maestro. Si lo tiene, el portal se niega y dice por qué. Una orden que no está cancelada no se desenlaza.
 6. **La cuenta analítica se lee de las líneas.** Si alguna de las cuentas de la orden calza con la propiedad, «calza». Si la propiedad todavía no tiene su cuenta y la orden trae una sola, queda guardada.
 7. **Repartir muestra los presupuestos y órdenes vivos que no tienen servicio** (c). Vivo es lo que no está cancelado ni facturado entero: lo facturado ya está terminado. Cada uno trae la propiedad sugerida por su cuenta analítica. Desde ahí se enlaza a un servicio abierto de esa propiedad o se abre uno nuevo, siempre pasando por Revisar y Enlazar, porque el equipo confirma. Las órdenes viejas ya facturadas no aparecen, pero se pueden enlazar a mano desde la ficha.
+8. **Solo una orden confirmada cuenta como plata cobrada.** Esto vale para lo cobrado y el margen de la ficha de la propiedad, la pestaña de reparaciones y Resultados. Un presupuesto, aunque ya se haya enviado, todavía no es una venta. En la pestaña de reparaciones el dueño ve solo las líneas de la orden aprobada y las anotadas a mano. El panel de una obra sí muestra el margen con la orden en presupuesto, porque ahí se ve su estado al lado: es el margen que tendría si el dueño la aprueba.
 
 ## Alternativas descartadas
 

@@ -1,7 +1,8 @@
 // Los nombres con que se escriben en pantalla las listas de valores de la API (las que en el
 // contrato son MAYÚSCULAS: «NOTARIA», «DUENO»). Un solo lugar, para que todas las pantallas digan
 // lo mismo.
-import type { Esperando, EsperandoA, ServicioEstado, ServicioTipo } from "@proges/contrato";
+import type { Esperando, EsperandoA, EstadoOrden, FacturacionOrden, ServicioEstado, ServicioTipo } from "@proges/contrato";
+import type { TonoDeInsignia } from "@/componentes/ui/insignia";
 
 export const ETIQUETA_ESPERANDO_A: Record<EsperandoA, string> = {
   CONSERVADOR: "Conservador",
@@ -36,3 +37,24 @@ export const ETIQUETA_ESTADO_SERVICIO: Record<ServicioEstado, string> = {
 
 /** Pasados estos días esperando a alguien, el servicio se considera trabado (se pinta de rojo). */
 export const DIAS_PARA_TRABADO = 10;
+
+// La orden de venta de Odoo (ADR 0018). Cada estado lleva su texto y el color de su insignia:
+// `ok` quiere decir «el dueño ya dijo que sí» y `bad`, «se anuló».
+export const ESTADO_ORDEN: Record<EstadoOrden, { texto: string; tono: TonoDeInsignia }> = {
+  PRESUPUESTO: { texto: "Presupuesto (borrador)", tono: "neutro" },
+  ENVIADO: { texto: "Enviado · por aprobar", tono: "warn" },
+  CONFIRMADA: { texto: "Confirmada", tono: "ok" },
+  CANCELADA: { texto: "Cancelada en Odoo", tono: "bad" },
+};
+
+export const FACTURACION_ORDEN: Record<FacturacionOrden, { texto: string; tono: TonoDeInsignia }> = {
+  NADA: { texto: "Sin facturar", tono: "neutro" },
+  POR_FACTURAR: { texto: "Por facturar", tono: "warn" },
+  FACTURADA: { texto: "Facturada", tono: "ok" },
+};
+
+/** Lo que ve el dueño: solo dos estados, porque un borrador o una orden anulada no se le muestran. */
+export const ESTADO_ORDEN_DUENO: Record<"ENVIADO" | "CONFIRMADA", { texto: string; tono: TonoDeInsignia }> = {
+  ENVIADO: { texto: "Por aprobar", tono: "warn" },
+  CONFIRMADA: { texto: "Aprobado", tono: "ok" },
+};

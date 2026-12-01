@@ -1,6 +1,7 @@
 "use server";
 // Lo que se guarda desde Repartir. Cada acción llama a la API y, si sale bien, refresca Repartir y
 // Inicio (las dos pantallas muestran lo mismo desde ángulos distintos) y las fichas de servicio.
+import { redirect } from "next/navigation";
 import { ejecutar, textoDe, type ResultadoAccion } from "@/lib/acciones";
 import { llamar } from "@/lib/api";
 
@@ -49,11 +50,17 @@ export async function crearTarea(_anterior: ResultadoAccion | null, datos: FormD
   );
 }
 
-/** Abre un servicio a mano en una propiedad. */
+/**
+ * Abre un servicio a mano en una propiedad. Si viene `numeroOrden` (cuando se abre desde un
+ * presupuesto de Odoo sin servicio), al abrir bien lleva a la ficha del servicio nuevo con el
+ * número ya escrito para enlazarlo. Sin número, se queda en Repartir como siempre.
+ */
 export async function abrirServicio(_anterior: ResultadoAccion | null, datos: FormData): Promise<ResultadoAccion> {
-  return ejecutar(
-    () =>
-      llamar("POST", "/v1/servicios", {
+  let nuevoId: string | null = null;
+  const resultado = await ejecutar(
+    async () => {
+      // La API responde 201 con la ficha del servicio nuevo; de ahí sale su id.
+      const ficha = await llamar<{ id: string }>("POST", "/v1/servicios", {
         cuerpo: {
           propiedadId: textoDe(datos, "propiedadId") ?? "",
           servicioId: textoDe(datos, "servicioId") ?? "",
@@ -61,9 +68,17 @@ export async function abrirServicio(_anterior: ResultadoAccion | null, datos: Fo
           responsableId: responsableDe(datos),
           nota: textoDe(datos, "nota") ?? null,
         },
-      }),
+      });
+      nuevoId = ficha.id;
+    },
     { revalidar: REFRESCAR },
   );
+  const numeroOrden = textoDe(datos, "numeroOrden");
+  // `redirect` va afuera de `ejecutar`: funciona lanzando una excepción especial de Next.
+  if (resultado.ok && numeroOrden && nuevoId) {
+    redirect(`/servicios/${encodeURIComponent(nuevoId)}?orden=${encodeURIComponent(numeroOrden)}`);
+  }
+  return resultado;
 }
 
 /** Acepta un pedido de cliente: elige el servicio del catálogo y quién lo lleva. */

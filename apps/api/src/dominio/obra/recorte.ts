@@ -5,11 +5,13 @@
 // retorno. Nunca `{ ...registro }`: así una columna nueva en la base no se cuela sola hacia el dueño.
 // El dueño ve la orden (lo que se le cobra), el avance y la recepción de cada partida. No recibe
 // costos del maestro, presupuestos, facturas, márgenes, el precio de cada partida (solo sirve para
-// ponderar el avance) ni la observación del equipo (podría nombrar al maestro).
+// ponderar el avance) ni la observación del equipo (podría nombrar al maestro). Y solo ve la orden
+// si ya se le envió o está confirmada (ADR 0018 §4).
 import type * as contrato from "@proges/contrato";
 import { aFechaHoraISO, aFechaISO, aMonto } from "../../util/al-contrato";
 import { hoyChile } from "../../util/fechas";
 import type { DatosObra } from "./datos";
+import { estadoParaDueno } from "./orden-odoo";
 import {
   avancePonderado,
   cuentasDeObra,
@@ -72,8 +74,14 @@ export function planDeLaObra(datos: DatosObra): PlanContraReal {
 // ---------------------------------------------------------------------------
 
 export function obraParaDueno(datos: DatosObra): contrato.ObraDueno {
-  // Lo que Odoo ya no trae no existe para el dueño.
-  const vigentes = datos.partidas.filter((p) => !p.quitadaEnOdoo);
+  // Un presupuesto en borrador o una orden cancelada no existen para el dueño: la obra se le
+  // muestra como si no tuviera orden, sin la orden ni sus partidas. El avance y la recepción se
+  // cuentan solo con lo que ve (las partidas anotadas a mano, si hay; si no, 0 y nada por recibir),
+  // para que el número cuadre con la lista que tiene enfrente.
+  const estadoOrden = datos.orden ? estadoParaDueno(datos.orden.estado) : null;
+  const ordenOculta = datos.orden && !estadoOrden ? datos.orden.id : null;
+  // Lo que Odoo ya no trae tampoco existe para el dueño.
+  const vigentes = datos.partidas.filter((p) => !p.quitadaEnOdoo && (ordenOculta === null || p.ordenId !== ordenOculta));
   const paraCuenta = partidasParaCuenta(vigentes);
 
   // Los recintos, en el orden en que aparecen en la orden.
@@ -87,13 +95,15 @@ export function obraParaDueno(datos: DatosObra): contrato.ObraDueno {
   return {
     vista: "dueno",
     servicioId: datos.servicio.id,
-    orden: datos.orden
-      ? {
-          numero: datos.orden.numero,
-          total: aMonto(datos.orden.total, datos.orden.moneda),
-          anticipado: aMonto(datos.orden.facturado, datos.orden.moneda),
-        }
-      : null,
+    orden:
+      datos.orden && estadoOrden
+        ? {
+            numero: datos.orden.numero,
+            estado: estadoOrden,
+            total: aMonto(datos.orden.total, datos.orden.moneda),
+            anticipado: aMonto(datos.orden.facturado, datos.orden.moneda),
+          }
+        : null,
     avance: avancePonderado(paraCuenta),
     recepcion: resumenRecepcion(paraCuenta),
     recintos: grupos.map((g) => ({
@@ -153,6 +163,8 @@ export function obraParaEquipo(datos: DatosObra): contrato.ObraEquipo {
       ? {
           numero: datos.orden.numero,
           odooOrderId: datos.orden.odooOrderId,
+          estado: datos.orden.estado,
+          facturacion: datos.orden.facturacion,
           total: aMonto(datos.orden.total, datos.orden.moneda),
           facturadoAlDueno: aMonto(datos.orden.facturado, datos.orden.moneda),
           traidaEl: aFechaHoraISO(datos.orden.traidaEl),

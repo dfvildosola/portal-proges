@@ -12,6 +12,8 @@
 // ODOO_USERNAME y ODOO_API_KEY se leen al USAR una función, no al importar el archivo, para que
 // importarlo nunca rompa una página. La clave no se imprime ni se guarda en ningún mensaje.
 
+import { hoyChile } from "../util/fechas";
+
 // Los únicos métodos que se pueden llamar. Agregar uno que escriba (create, write, unlink,
 // action_*) rompe la promesa de arriba y tiene que pasar por revisión.
 const LECTURA = new Set(["search_read", "search_count", "read", "fields_get"]);
@@ -112,14 +114,19 @@ export type AnticipoOrden = {
   monto: number; // lo facturado al dueño con ese anticipo
 };
 
+// Una cuenta analítica de Odoo: en Proges, el código de una propiedad («4390-15», su ROL).
+export type CuentaAnaliticaOdoo = { codigo: string | null; nombre: string };
+
 export type OrdenOdoo = {
   id: number;
   numero: string;
-  estado: string; // draft, sent, sale, cancel…
+  estado: string; // `state` de Odoo: draft, sent, sale, done o cancel
+  facturacion: string; // `invoice_status` de Odoo: no, to invoice, invoiced o upselling
   cliente: string | null;
   total: number; // sin impuesto
   moneda: string; // «CLP»
-  cuentaAnalitica: { codigo: string | null; nombre: string } | null;
+  // Las cuentas de las líneas de trabajo, la más usada primero (casi siempre una sola).
+  cuentasAnaliticas: CuentaAnaliticaOdoo[];
   recintos: string[]; // las secciones de trabajo, en orden (sin la de anticipos)
   lineas: LineaOrden[]; // solo las líneas de trabajo, en orden
   anticipos: AnticipoOrden[];
@@ -134,7 +141,82 @@ function partirNombre(nombre: string): { descripcion: string; detalle: string | 
   return { descripcion, detalle: detalle || null };
 }
 
-// Lee una orden de venta por su número («S00047»): cabecera, recintos, líneas y anticipos.
+// Una línea de trabajo es la que no es sección, nota ni anticipo.
+const esDeTrabajo = (f: Fila) => !f.display_type && !f.is_downpayment;
+
+// Los ids de las cuentas analíticas de una línea. En Odoo 19 la cuenta no está en la cabecera de
+// la orden (`project_account_id` viene vacío) sino en cada línea, en `analytic_distribution`: un
+// objeto { "<id>": 100 } que dice qué porcentaje va a cada cuenta. Una llave puede juntar varias
+// cuentas de distintos planes («12,34»), así que se parte por la coma.
+function cuentasDeLinea(f: Fila): number[] {
+  const distribucion = f.analytic_distribution;
+  if (!distribucion || typeof distribucion !== "object") return [];
+  return Object.keys(distribucion)
+    .flatMap((llave) => llave.split(","))
+    .map((id) => Number(id.trim()))
+    .filter((id) => Number.isInteger(id) && id > 0);
+}
+
+// Cuántas líneas de trabajo usa cada cuenta. El Map recuerda en qué orden aparecieron, para que
+// un empate quede en el orden de la orden.
+function contarCuentas(filas: Fila[]): Map<number, number> {
+  const conteo = new Map<number, number>();
+  for (const f of filas.filter(esDeTrabajo)) {
+    // Una línea cuenta una vez por cuenta, aunque la nombre en dos llaves.
+    for (const id of new Set(cuentasDeLinea(f))) conteo.set(id, (conteo.get(id) ?? 0) + 1);
+  }
+  return conteo;
+}
+
+// Lee de una vez las cuentas analíticas (código y nombre) de esos ids.
+async function leerCuentas(ids: number[]): Promise<Map<number, CuentaAnaliticaOdoo>> {
+  const cuentas = new Map<number, CuentaAnaliticaOdoo>();
+  if (ids.length === 0) return cuentas;
+  for (const c of await buscar("account.analytic.account", [["id", "in", ids]], ["code", "name"])) {
+    cuentas.set(Number(c.id), { codigo: texto(c.code), nombre: String(c.name) });
+  }
+  return cuentas;
+}
+
+// Las cuentas de una orden, la más usada primero. Una cuenta que Odoo ya no tiene (borrada) se
+// salta: no hay nada que mostrar de ella.
+function cuentasOrdenadas(conteo: Map<number, number>, cuentas: Map<number, CuentaAnaliticaOdoo>): CuentaAnaliticaOdoo[] {
+  return [...conteo.entries()]
+    .sort((a, b) => b[1] - a[1]) // sort es estable: los empates quedan en su orden
+    .flatMap(([id]) => {
+      const cuenta = cuentas.get(id);
+      return cuenta ? [cuenta] : [];
+    });
+}
+
+// Los códigos de producto («RR-001») de esas líneas: viven en el producto, no en la línea, así
+// que se piden todos juntos.
+async function codigosDeProductos(filas: Fila[]): Promise<Map<number, string | null>> {
+  const ids = [...new Set(filas.map((f) => idDe(f.product_id)).filter((id): id is number => id !== null))];
+  const codigos = new Map<number, string | null>();
+  if (ids.length === 0) return codigos;
+  for (const p of await buscar("product.product", [["id", "in", ids]], ["default_code"])) {
+    codigos.set(Number(p.id), texto(p.default_code));
+  }
+  return codigos;
+}
+
+const CAMPOS_LINEA = [
+  "order_id",
+  "display_type",
+  "name",
+  "product_id",
+  "product_uom_qty",
+  "product_uom_id",
+  "price_unit",
+  "price_subtotal",
+  "is_downpayment",
+  "analytic_distribution",
+];
+
+// Lee una orden de venta por su número («S00047»): cabecera, recintos, líneas, anticipos y las
+// cuentas analíticas de sus líneas. La lee en cualquier estado (también cancelada): qué hacer con
+// cada estado lo decide quien llama.
 export async function leerOrden(numero: string): Promise<OrdenOdoo> {
   const limpio = numero.trim().toUpperCase();
   if (!limpio) throw new Error("Escribe el número de la orden (por ejemplo S00047).");
@@ -142,35 +224,17 @@ export async function leerOrden(numero: string): Promise<OrdenOdoo> {
   const [o] = await buscar("sale.order", [["name", "=", limpio]], [
     "name",
     "state",
+    "invoice_status",
     "partner_id",
     "amount_untaxed",
     "currency_id",
-    "project_account_id", // Odoo 19: la cuenta analítica de la orden
   ]);
   if (!o) throw new Error(`No existe la orden ${limpio} en Odoo.`);
 
-  let cuentaAnalitica: OrdenOdoo["cuentaAnalitica"] = null;
-  const cuentaId = idDe(o.project_account_id);
-  if (cuentaId !== null) {
-    const [c] = await buscar("account.analytic.account", [["id", "=", cuentaId]], ["code", "name"]);
-    if (c) cuentaAnalitica = { codigo: texto(c.code), nombre: String(c.name) };
-  }
-
-  const filas = await buscar(
-    "sale.order.line",
-    [["order_id", "=", o.id]],
-    ["display_type", "name", "product_id", "product_uom_qty", "product_uom_id", "price_unit", "price_subtotal", "is_downpayment"],
-    { order: "sequence asc, id asc" },
-  );
-
-  // Los códigos viven en el producto, no en la línea: se piden todos juntos.
-  const productoIds = [...new Set(filas.map((f) => idDe(f.product_id)).filter((id): id is number => id !== null))];
-  const codigos = new Map<number, string | null>();
-  if (productoIds.length > 0) {
-    for (const p of await buscar("product.product", [["id", "in", productoIds]], ["default_code"])) {
-      codigos.set(Number(p.id), texto(p.default_code));
-    }
-  }
+  const filas = await buscar("sale.order.line", [["order_id", "=", o.id]], CAMPOS_LINEA, { order: "sequence asc, id asc" });
+  const codigos = await codigosDeProductos(filas);
+  const conteo = contarCuentas(filas);
+  const cuentasAnaliticas = cuentasOrdenadas(conteo, await leerCuentas([...conteo.keys()]));
 
   // Se recorre en orden: una sección abre un recinto; las líneas siguientes son suyas hasta
   // la próxima sección. La sección de anticipos no es un recinto de trabajo.
@@ -223,14 +287,91 @@ export async function leerOrden(numero: string): Promise<OrdenOdoo> {
     id: Number(o.id),
     numero: String(o.name),
     estado: String(o.state),
+    facturacion: String(o.invoice_status),
     cliente: nombreDe(o.partner_id),
     total: Number(o.amount_untaxed),
     moneda: nombreDe(o.currency_id) ?? "CLP",
-    cuentaAnalitica,
+    cuentasAnaliticas,
     recintos,
     lineas,
     anticipos,
   };
+}
+
+// ----------------------------------------------------------------------------
+// Las órdenes vivas (para Repartir, ADR 0018)
+// ----------------------------------------------------------------------------
+
+export type OrdenViva = {
+  id: number;
+  numero: string;
+  estado: string; // `state` de Odoo
+  facturacion: string; // `invoice_status` de Odoo
+  cliente: string | null;
+  total: number; // sin impuesto
+  moneda: string;
+  fecha: Date | null; // el día de la orden en Chile, como fecha civil
+  lineas: string[]; // las líneas de trabajo, para reconocerla: «SC-600 Comisión por servicio de corretaje»
+  cuentasAnaliticas: CuentaAnaliticaOdoo[]; // la más usada primero
+};
+
+// `date_order` es un momento en UTC («2026-12-01 14:30:00»). El día que vale es el de Chile: una
+// orden creada a las 22:00 del 30 de noviembre en Santiago ya es 1 de diciembre en UTC.
+function diaDeChile(v: unknown): Date | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(v)) return fechaCivil(v);
+  return hoyChile(new Date(`${v.slice(0, 10)}T${v.slice(11, 19)}Z`));
+}
+
+// Los presupuestos y órdenes que siguen vivos: ni cancelados ni facturados enteros (lo facturado
+// ya está terminado, ADR 0018). Son cuatro llamadas en total, no una por orden: las órdenes, todas
+// sus líneas juntas, los productos y las cuentas analíticas.
+export async function ordenesVivas(): Promise<OrdenViva[]> {
+  const ordenes = await buscar(
+    "sale.order",
+    [
+      ["state", "!=", "cancel"],
+      // «upselling» es facturada entera con algo más por vender: para el portal, ya facturada.
+      ["invoice_status", "not in", ["invoiced", "upselling"]],
+    ],
+    ["name", "state", "invoice_status", "partner_id", "amount_untaxed", "currency_id", "date_order"],
+    { order: "date_order desc, id desc" },
+  );
+  if (ordenes.length === 0) return [];
+
+  const filas = await buscar("sale.order.line", [["order_id", "in", ordenes.map((o) => Number(o.id))]], CAMPOS_LINEA, {
+    order: "order_id asc, sequence asc, id asc",
+  });
+  const codigos = await codigosDeProductos(filas);
+
+  const filasDe = new Map<number, Fila[]>();
+  for (const f of filas) {
+    const ordenId = idDe(f.order_id);
+    if (ordenId !== null) filasDe.set(ordenId, [...(filasDe.get(ordenId) ?? []), f]);
+  }
+  const conteos = new Map(ordenes.map((o) => [Number(o.id), contarCuentas(filasDe.get(Number(o.id)) ?? [])]));
+  const cuentas = await leerCuentas([...new Set([...conteos.values()].flatMap((c) => [...c.keys()]))]);
+
+  return ordenes.map((o) => {
+    const id = Number(o.id);
+    const lineas = (filasDe.get(id) ?? []).filter(esDeTrabajo).map((f) => {
+      const productoId = idDe(f.product_id);
+      const codigo = productoId !== null ? codigos.get(productoId) : null;
+      const { descripcion } = partirNombre(String(f.name ?? ""));
+      return codigo ? `${codigo} ${descripcion}` : descripcion;
+    });
+    return {
+      id,
+      numero: String(o.name),
+      estado: String(o.state),
+      facturacion: String(o.invoice_status),
+      cliente: nombreDe(o.partner_id),
+      total: Number(o.amount_untaxed),
+      moneda: nombreDe(o.currency_id) ?? "CLP",
+      fecha: diaDeChile(o.date_order),
+      lineas,
+      cuentasAnaliticas: cuentasOrdenadas(conteos.get(id) ?? new Map(), cuentas),
+    };
+  });
 }
 
 // ----------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import { Vacio } from "@/componentes/comunes/vacio";
 import { Insignia } from "@/componentes/ui/insignia";
 import { Tarjeta, TarjetaTitulo } from "@/componentes/ui/tarjeta";
 import { BarraAvance } from "./barra-avance";
+import { ESTADO_ORDEN_DUENO } from "@/lib/etiquetas";
 import { ETIQUETA_RECEPCION_DUENO, TONO_RECEPCION } from "./etiquetas-obra";
 
 export function VistaObraDueno({ obra }: { obra: ObraDueno }) {
@@ -31,7 +32,10 @@ export function VistaObraDueno({ obra }: { obra: ObraDueno }) {
           {obra.orden && (
             <dl className="mt-1 grid grid-cols-2 gap-2 text-sm">
               <div>
-                <dt className="text-xs text-soft">Orden {obra.orden.numero}</dt>
+                <dt className="flex flex-wrap items-center gap-1.5 text-xs text-soft">
+                  Orden {obra.orden.numero}
+                  <Insignia tono={ESTADO_ORDEN_DUENO[obra.orden.estado].tono}>{ESTADO_ORDEN_DUENO[obra.orden.estado].texto}</Insignia>
+                </dt>
                 <dd><Monto valor={obra.orden.total} /></dd>
               </div>
               <div>

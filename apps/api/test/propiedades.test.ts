@@ -489,6 +489,29 @@ describe("las reparaciones", () => {
       sinSecretos(r.cuerpo);
     }
   });
+
+  // ADR 0018: un presupuesto todavía no es una venta. Mientras la orden no esté confirmada, no
+  // suma a lo cobrado ni al margen, y al dueño no le llegan sus líneas.
+  test("una orden que todavía es presupuesto no cuenta como cobrada y el dueño no ve sus líneas", async () => {
+    await db.ordenDueno.update({ where: { servicioEnCursoId: servicioObra }, data: { estado: "PRESUPUESTO" } });
+    try {
+      const equipo = await e.pedir("equipo", "GET", `/v1/propiedades/${propA}/reparaciones`);
+      const [obraEquipo] = equipo.cuerpo.obras;
+      assert.equal(obraEquipo.orden, null);
+      assert.equal(obraEquipo.margen, null);
+      assert.equal(obraEquipo.partidas.length, 2, "el equipo sigue viendo las líneas");
+      const ficha = await e.pedir("equipo", "GET", `/v1/propiedades/${propA}`);
+      assert.deepEqual(ficha.cuerpo.cifras.cobradoReparaciones, []);
+
+      const dueno = await e.pedir("clienteA", "GET", `/v1/propiedades/${propA}/reparaciones`);
+      const [obraDueno] = dueno.cuerpo.obras;
+      assert.equal(obraDueno.orden, null);
+      assert.equal(obraDueno.partidas.length, 0);
+      assert.deepEqual(dueno.cuerpo.totalPorRecinto, []);
+    } finally {
+      await db.ordenDueno.update({ where: { servicioEnCursoId: servicioObra }, data: { estado: "CONFIRMADA" } });
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

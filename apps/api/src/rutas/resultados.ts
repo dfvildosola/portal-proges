@@ -8,7 +8,7 @@
 // guardó (cuánto se asignó a cada obra). No se pregunta a Odoo si alguna fue anulada ahí, para
 // que Resultados no dependa de que Odoo responda: la pantalla de la obra sí lo hace.
 import { createRoute } from "@hono/zod-openapi";
-import { db } from "@proges/db";
+import { db, type EstadoOrden } from "@proges/db";
 import { Resultados, ResultadosConsulta } from "@proges/contrato";
 import { nuevoRouter } from "../entorno";
 import { ErrorApi } from "../errores";
@@ -20,6 +20,7 @@ import { margenDeObras, resultadoDeObra, type ObraParaResultados } from "../domi
 import { cifrasDeServicios, diasPorTipo, entraAlConteo, serviciosPorSemana, type ServicioCerrado } from "../dominio/resultados/servicios";
 import { diaChile, estaEnElRango } from "../dominio/resultados/semanas";
 import { tareasATiempoPorPersona } from "../dominio/resultados/tareas";
+import { ordenQueCuenta } from "../dominio/obra/orden-odoo";
 import { errores, json } from "./ayuda";
 
 export const resultados = nuevoRouter();
@@ -32,6 +33,12 @@ const MAXIMO_DIAS = 731;
 const MARGEN_DIAS = 1;
 
 const aNumero = (decimal: { toNumber(): number }) => decimal.toNumber();
+
+// Solo una orden confirmada es plata cobrada; un presupuesto, enviado o no, todavía no (ADR 0018).
+function ordenCobrada(orden: { total: { toNumber(): number }; moneda: "CLP" | "UF"; estado: EstadoOrden } | null) {
+  const cuenta = ordenQueCuenta(orden);
+  return cuenta ? { total: aNumero(cuenta.total), moneda: cuenta.moneda } : null;
+}
 
 resultados.openapi(
   createRoute({
@@ -98,7 +105,7 @@ resultados.openapi(
           property: { select: { direccion: true } },
           presupuestos: { select: { tipo: true, estado: true, total: true, plazoDias: true } },
           facturasMaestro: { select: { montoAsignado: true, pagada: true, odooMoveId: true } },
-          orden: { select: { total: true, moneda: true } },
+          orden: { select: { total: true, moneda: true, estado: true } },
         },
       }),
       db.tarea.findMany({
@@ -138,7 +145,7 @@ resultados.openapi(
               ? { origen: "odoo", montoAsignado: aNumero(f.montoAsignado), total: aNumero(f.montoAsignado), pendiente: 0, estado: "publicada" }
               : { origen: "manual", montoAsignado: aNumero(f.montoAsignado), pagada: f.pagada },
         ),
-        orden: o.orden ? { total: aNumero(o.orden.total), moneda: o.orden.moneda } : null,
+        orden: ordenCobrada(o.orden),
       }));
     const obras = obrasEntrada.map(resultadoDeObra).sort((a, b) => a.propiedad.localeCompare(b.propiedad, "es"));
     const margen = margenDeObras(obras);

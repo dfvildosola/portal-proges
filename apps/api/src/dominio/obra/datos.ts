@@ -58,13 +58,24 @@ export async function cargarDatosDeObra(
     }),
     db.ordenDueno.findFirst({
       where: donde,
-      select: { numero: true, odooOrderId: true, total: true, moneda: true, facturado: true, traidaEl: true },
+      select: {
+        id: true,
+        numero: true,
+        odooOrderId: true,
+        estado: true,
+        facturacion: true,
+        total: true,
+        moneda: true,
+        facturado: true,
+        traidaEl: true,
+      },
     }),
     db.partida.findMany({
       where: donde,
       orderBy: { posicion: "asc" },
       select: {
         id: true,
+        ordenId: true, // para que el recorte del dueño oculte las partidas de una orden en borrador
         recinto: true,
         codigo: true,
         descripcion: true,
