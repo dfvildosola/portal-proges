@@ -26,7 +26,8 @@ El portal v7 está publicado desde el 2026-11-20 (ADR 0016 y 0017):
 - [chica] **La fecha de inicio de un servicio abierto después de las 21:00 sale corrida un día.** `abiertoEl` se guarda como instante (`now()`), pero la API lo entrega cortándolo en UTC: en la ficha dice «empezó el 19» y la lista de propiedades dice «ayer» para el mismo servicio. Antes de arreglar, revisar cómo lo guardó la carga inicial (medianoche UTC o instante), porque pasarlo a hora de Chile correría un día las fechas guardadas a medianoche. (2026-11-20)
 - [chica] **Un PDF de más de 4,5 MB no va a subir desde la web publicada.** La subida pasa por una server action de Vercel, que tiene ese tope (en el Mac no se nota), aunque el ADR 0016 dice que no lo hay. Arreglo: que el navegador suba directo a la API con su token. Hacerlo antes del paso 4. (2026-11-19)
 - [mediana] **Cartera del dueño autónomo: reajustar un contrato y el libro de movimientos no tienen pantalla.** La API los tiene; faltan en «Cartera». Un pago de un mes anterior que no está entre los 10 últimos tampoco se puede deshacer desde ahí. (2026-11-20)
-- [diego] **Enlazar los presupuestos vivos de Odoo desde Repartir** cuando estén cargadas las propiedades de NPL (paso 3). Hoy son 18. La propiedad se sugiere sola si su ficha tiene el rol o la cuenta analítica de Odoo; las órdenes que se enlazaron antes de esta versión se ponen al día con «Actualizar» (ADR 0018). (2026-12-01)
+- [chica] **Al publicar los presupuestos de Odoo (ADR 0018), poner al día las órdenes ya enlazadas.** La migración las deja como «presupuesto», así que el dueño no las ve y no cuentan como cobradas hasta que alguien aprieta «Volver a traer la orden» en cada servicio. Si producción tiene la misma orden en dos servicios, la migración falla y Railway no publica: hay que desenlazar una antes. (2026-12-01)
+- [diego] **Enlazar los presupuestos vivos de Odoo desde Repartir** cuando estén cargadas las propiedades de NPL (paso 3). Hoy son 18. La propiedad se sugiere sola si su ficha tiene el rol o la cuenta analítica de Odoo. (2026-12-01)
 - [diego] **Respuesta de Convecta.** No ha respondido; el plan no depende de Nexxos. (2026-11-18)
 
 ## 1. Lo que hace Diego (no es código)
@@ -68,6 +69,7 @@ Va al final porque necesita los campos de la tarea 2 y que funcione la subida de
 
 ## Esperan respuesta de Diego
 
+- [diego] **¿El dueño ve el precio de cada línea en Reparaciones?** La pestaña Reparaciones de la propiedad le muestra lo cobrado por línea y por recinto. El panel de la obra no, y el ADR 0014 §8 dice que no se entrega. ¿Se quita de la pestaña o se deja y se corrige el ADR? (revisión de la branch `presupuestos-odoo`, 2026-12-01)
 - **Cuatro detalles del portal v7.** Quedaron como se construyeron y Diego los confirma o cambia: el margen de una obra es la orden al dueño menos lo facturado por los maestros (y solo con costo aprobado); el comentario de una visita lo ve el dueño; el dueño no ve las fotos de recepción de las partidas (ADR 0015 lo permitiría); el total del presupuesto del maestro, ¿con o sin IVA? (ADR 0014). 2026-11-19.
 - [diego] **El texto de «esperamos a…» lo ve el dueño.** Lo que el equipo escribe al marcar a quién se espera llega al portal del dueño y a la API para terceros. ¿Se avisa en la pantalla del equipo («lo ve el dueño») o se le oculta al dueño? (2026-11-20)
 - [diego] **¿El cliente atendido lleva su cartera?** Hoy Vencimientos y Cartera lo mandan a su inicio (la API sí lo deja; el plan suponía que sí). Abrirlo es quitar ese bloqueo. (2026-11-20)

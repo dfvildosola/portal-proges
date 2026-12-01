@@ -311,7 +311,7 @@ servicios.openapi(
     tags: ["Servicios"],
     summary: "Cerrar un servicio",
     description:
-      "Solo el equipo. Lo da por terminado o lo cancela, con su motivo. Una obra no se cierra aquí (responde 409): se cierra con el cierre de la obra, que exige todas las partidas recibidas. Un servicio «por revisar» tampoco: primero se acepta o se rechaza el pedido.",
+      "Solo el equipo. Lo da por terminado o lo cancela, con su motivo. Una obra no se cierra aquí (responde 409): se cierra con el cierre de la obra, que exige todas las partidas recibidas. Un servicio «por revisar» tampoco: primero se acepta o se rechaza el pedido. Un servicio de cualquier otro tipo se cierra aquí, aunque tenga su orden de Odoo enlazada.",
     request: { params: ParamId, body: { content: { "application/json": { schema: ServicioCerrar } }, required: true } },
     responses: { 200: json(ServicioEquipo, "La ficha ya cerrada."), ...errores(400, 401, 403, 404, 409) },
   }),
@@ -332,16 +332,10 @@ servicios.openapi(
       throw new ErrorApi(409, "Este servicio viene de un pedido: primero acéptalo o recházalo en Pedidos.");
     }
 
-    // Una obra (o cualquier servicio con partidas por recinto) se cierra en el cierre de la obra.
-    // Un servicio suelto con partidas sin recinto sí se cierra aquí.
-    const partidas = await db.partida.count({
-      where: {
-        servicioEnCursoId: id,
-        quitadaEnOdoo: false,
-        ...(s.tipo === "OBRA" ? {} : { recinto: { not: null } }),
-      },
-    });
-    if (s.tipo === "OBRA" || partidas > 0) {
+    // Solo una obra se cierra en el cierre de la obra, con sus partidas recibidas. Los demás
+    // servicios se cierran aquí aunque tengan su orden de Odoo: en ellos las líneas de la orden son
+    // una lista para leer, sin avance ni recepción (ADR 0018 §1), traigan o no secciones.
+    if (s.tipo === "OBRA") {
       throw new ErrorApi(
         409,
         "Una obra no se cierra aquí: usa el cierre de la obra, con todas sus partidas recibidas.",

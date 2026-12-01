@@ -3,7 +3,7 @@
 // Toda escritura de la obra es del equipo (exigirEquipo; una llave o un dueño dan 403). El espacio
 // donde se escribe sale del propio servicio (espacioParaEscribirEn), nunca de algo que mande la
 // web. Y una obra cerrada o cancelada ya no se toca (409).
-import { db } from "@proges/db";
+import { db, Prisma } from "@proges/db";
 import type { Quien } from "../../acceso/quien";
 import { ErrorApi } from "../../errores";
 import { espacioParaEscribirEn, exigirEquipo } from "../../permisos";
@@ -33,6 +33,21 @@ export async function servicioParaEscribir(quien: Quien, servicioId: string) {
   const orgId = await espacioParaEscribirEn(quien, servicio?.organizationId);
   // `espacioParaEscribirEn` responde 404 si no hay servicio, así que aquí sí existe.
   return { persona, orgId, servicio: servicio as NonNullable<typeof servicio> };
+}
+
+// Escribe en una partida que se leyó hace un instante. Si entremedio alguien desenlazó su orden,
+// la fila ya no existe y Prisma responde P2025 («no encontré la fila que querías cambiar»). Hacia
+// la web eso es un 404 que dice qué pasó, no un 500. (Desenlazar bloquea las líneas antes de
+// borrarlas, así que la escritura espera y recién después se entera: ver orden-enlace.ts.)
+export async function siLaLineaSigue<T>(trabajo: () => Promise<T>): Promise<T> {
+  try {
+    return await trabajo();
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
+      throw new ErrorApi(404, "Esa línea ya no existe: la orden se desenlazó.");
+    }
+    throw e;
+  }
 }
 
 // Las funciones de Odoo y Drive lanzan Error común con mensaje en español. Hacia la web eso es

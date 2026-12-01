@@ -7,7 +7,7 @@ import type * as contrato from "@proges/contrato";
 import type { Quien } from "../../acceso/quien";
 import { ErrorApi } from "../../errores";
 import { espacioParaEscribirEn, exigirEquipo } from "../../permisos";
-import { exigirAbierto, servicioParaEscribir } from "./permisos-obra";
+import { exigirAbierto, servicioParaEscribir, siLaLineaSigue } from "./permisos-obra";
 
 // Cambia el avance y/o el maestro de una partida.
 export async function cambiarPartida(quien: Quien, partidaId: string, cambio: contrato.PartidaCambio): Promise<void> {
@@ -35,13 +35,16 @@ export async function cambiarPartida(quien: Quien, partidaId: string, cambio: co
     if (!maestro) throw new ErrorApi(400, "Ese maestro no está disponible.", { maestroId: "Ese maestro no está disponible." });
   }
 
-  await db.partida.update({
-    where: { id: partida.id },
-    data: {
-      ...(cambio.avance !== undefined ? { avance: cambio.avance } : {}),
-      ...(cambio.maestroId !== undefined ? { maestroId: cambio.maestroId } : {}),
-    },
-  });
+  // Si la orden se desenlazó entre la lectura de arriba y esta escritura, la línea ya no está: 404.
+  await siLaLineaSigue(() =>
+    db.partida.update({
+      where: { id: partida.id },
+      data: {
+        ...(cambio.avance !== undefined ? { avance: cambio.avance } : {}),
+        ...(cambio.maestroId !== undefined ? { maestroId: cambio.maestroId } : {}),
+      },
+    }),
+  );
 }
 
 // Marca el avance de TODAS las líneas vigentes de un recinto. `recinto` null = las líneas sin recinto.

@@ -96,7 +96,7 @@ export async function PresupuestoOdoo({
           <LineasDeLaOrden lineas={orden.lineas} />
           <div className="flex flex-wrap items-start gap-2">
             {editable && <ActualizarOrden servicioId={servicioId} />}
-            {orden.estado === "CANCELADA" && <DesenlazarOrden servicioId={servicioId} numero={orden.numero} />}
+            {editable && orden.estado === "CANCELADA" && <DesenlazarOrden servicioId={servicioId} numero={orden.numero} />}
           </div>
         </>
       )}

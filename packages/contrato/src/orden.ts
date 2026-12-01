@@ -202,7 +202,13 @@ export type OrdenSinEnlazar = z.infer<typeof OrdenSinEnlazar>;
 export const OrdenesSinEnlazar = z
   .object({
     items: z.array(OrdenSinEnlazar),
-    odooError: z.string().nullable().meta({ description: "Si Odoo no respondió, el mensaje (y `items` viene vacío); si todo bien, null." }),
+    odooError: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          "null si todo bien. Si Odoo no respondió, el mensaje, y `items` viene vacío. Si solo algunas órdenes no se pudieron leer (una moneda o un estado que el portal no conoce), dice cuáles y por qué, y `items` trae las demás.",
+      }),
   })
   .meta({ id: "OrdenesSinEnlazar" });
 export type OrdenesSinEnlazar = z.infer<typeof OrdenesSinEnlazar>;

@@ -15,6 +15,7 @@ import { InsigniasDeOrden } from "@/componentes/orden/insignias-de-orden";
 import { estiloBoton } from "@/componentes/ui/boton";
 import { Tarjeta } from "@/componentes/ui/tarjeta";
 import { ETIQUETA_TIPO_SERVICIO } from "@/lib/etiquetas";
+import { pedir } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { DialogoAbrirServicio } from "./dialogo-abrir-servicio";
 
@@ -133,8 +134,9 @@ function OrdenSinServicio({
       ) : (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-soft">
-            Ninguna propiedad calza con su cuenta analítica
-            {orden.cuentasAnaliticas.length > 0 && ` (${orden.cuentasAnaliticas.join(", ")})`}.
+            {orden.cuentasAnaliticas.length > 0
+              ? `Ninguna propiedad calza con su cuenta analítica (${orden.cuentasAnaliticas.join(", ")}).`
+              : "La orden no trae cuenta analítica en Odoo: elige la propiedad a mano."}
           </p>
           <DialogoAbrirServicio
             propiedades={propiedades}
@@ -150,30 +152,34 @@ function OrdenSinServicio({
   );
 }
 
-export function PresupuestosSinServicio({
-  ordenes,
+// Pide su propio dato a la API dentro de su `Suspense` (ver page.tsx): si Odoo anda lento, el resto
+// de Repartir se ve igual y solo esta sección queda «Cargando…».
+export async function PresupuestosSinServicio({
   propiedades,
   catalogo,
   personas,
 }: {
-  ordenes: OrdenesSinEnlazar;
   propiedades: Propiedades;
   catalogo: CatalogoServicio[];
   personas: EquipoPersona[];
 }) {
+  // Siempre responde 200: si Odoo falla, trae `odooError` y la sección lo dice sin romper la página.
+  const ordenes = await pedir<OrdenesSinEnlazar>("/v1/odoo/ordenes-sin-enlazar");
   return (
     <Seccion
       titulo="Presupuestos de Odoo sin servicio"
       derecha={ordenes.items.length > 0 && <span className="text-xs font-bold text-soft">{ordenes.items.length}</span>}
     >
-      {ordenes.odooError ? (
-        // Odoo a veces no responde: se dice aquí y el resto de Repartir sigue funcionando.
+      {ordenes.odooError && (
+        // Odoo no respondió (y no hay nada que mostrar) o alguna orden no se pudo leer (y las
+        // demás sí se muestran abajo): en los dos casos se dice aquí.
         <p role="alert" className="rounded-xl bg-bad-soft p-4 text-sm font-semibold text-bad">
-          No se pudieron leer los presupuestos de Odoo: {ordenes.odooError}
+          {/* La API ya lo dice entero: «Odoo no respondió: …» o «No se muestran: S00012 (…)». */}
+          {ordenes.odooError}
         </p>
-      ) : ordenes.items.length === 0 ? (
-        <p className="text-sm text-soft">No hay presupuestos de Odoo sin servicio.</p>
-      ) : (
+      )}
+      {ordenes.items.length === 0 && !ordenes.odooError && <p className="text-sm text-soft">No hay presupuestos de Odoo sin servicio.</p>}
+      {ordenes.items.length > 0 && (
         <div className="grid grid-cols-1 items-start gap-2 md:grid-cols-2 lg:grid-cols-3">
           {ordenes.items.map((orden) => (
             <OrdenSinServicio key={orden.numero} orden={orden} propiedades={propiedades} catalogo={catalogo} personas={personas} />

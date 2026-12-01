@@ -107,7 +107,7 @@ before(async () => {
   });
   servicioObra = obra.id;
   const orden = await db.ordenDueno.create({
-    data: { organizationId: e.ids.clienteA, servicioEnCursoId: obra.id, numero: "S99999", odooOrderId: 99999, total: "1000000", moneda: "CLP" },
+    data: { organizationId: e.ids.clienteA, servicioEnCursoId: obra.id, numero: "S99999", odooOrderId: 99999, total: "1000000", moneda: "CLP", estado: "CONFIRMADA" },
   });
   await db.presupuestoMaestro.create({
     data: {
@@ -452,6 +452,44 @@ describe("el historial", () => {
     assert.ok(reparaciones.cuerpo.items.some((i: { tipo: string }) => i.tipo === "presupuesto"));
     assert.equal((await e.pedir("equipo", "GET", `/v1/propiedades/${propA}/historial?tipo=cualquiera`)).estado, 400);
   });
+
+  // ADR 0018 §4, igual que el panel de la obra: una orden en borrador o cancelada no existe para el
+  // dueño, así que tampoco ve las recepciones de sus líneas. Las anotadas a mano, sí.
+  test("el dueño no ve las recepciones de una orden que no se le envió; las anotadas a mano sí", async () => {
+    const aMano = await db.partida.create({
+      data: {
+        organizationId: e.ids.clienteA,
+        servicioEnCursoId: servicioObra,
+        descripcion: "Revisión anotada a mano",
+        recepcion: "CONFORME",
+        recibidaEl: new Date(),
+        posicion: 9,
+      },
+    });
+    const recepciones = async (quien: "equipo" | "clienteA" | "llaveA") => {
+      const r = await e.pedir(quien, "GET", `/v1/propiedades/${propA}/historial?tipo=reparaciones&porPagina=100`);
+      assert.equal(r.estado, 200, quien);
+      return r.cuerpo.items.filter((i: { tipo: string }) => i.tipo === "recepcion").map((i: { titulo: string }) => i.titulo);
+    };
+    try {
+      for (const estado of ["PRESUPUESTO", "CANCELADA"] as const) {
+        await db.ordenDueno.update({ where: { servicioEnCursoId: servicioObra }, data: { estado } });
+        for (const quien of ["clienteA", "llaveA"] as const) {
+          assert.deepEqual(await recepciones(quien), ["Partida recibida conforme: Revisión anotada a mano"], `${quien}, ${estado}`);
+        }
+        assert.equal((await recepciones("equipo")).length, 2, `el equipo ve todo, ${estado}`);
+      }
+      // Enviada al dueño: ya la ve, con la recepción de su línea.
+      await db.ordenDueno.update({ where: { servicioEnCursoId: servicioObra }, data: { estado: "ENVIADO" } });
+      assert.deepEqual((await recepciones("clienteA")).sort(), [
+        "Partida recibida conforme: Baño, Cambiar tina",
+        "Partida recibida conforme: Revisión anotada a mano",
+      ]);
+    } finally {
+      await db.ordenDueno.update({ where: { servicioEnCursoId: servicioObra }, data: { estado: "CONFIRMADA" } });
+      await db.partida.delete({ where: { id: aMano.id } });
+    }
+  });
 });
 
 describe("las reparaciones", () => {
@@ -490,16 +528,18 @@ describe("las reparaciones", () => {
     }
   });
 
-  // ADR 0018: un presupuesto todavía no es una venta. Mientras la orden no esté confirmada, no
-  // suma a lo cobrado ni al margen, y al dueño no le llegan sus líneas.
-  test("una orden que todavía es presupuesto no cuenta como cobrada y el dueño no ve sus líneas", async () => {
+  // ADR 0018 §8: un presupuesto todavía no es una venta. Mientras la orden no esté confirmada, no
+  // suma a lo cobrado ni al margen, y sus líneas no entran en esta pestaña, ni para el dueño ni
+  // para el equipo (el equipo las ve en el panel de la obra, al lado del estado).
+  test("una orden que todavía es presupuesto no cuenta como cobrada y nadie ve sus líneas aquí", async () => {
     await db.ordenDueno.update({ where: { servicioEnCursoId: servicioObra }, data: { estado: "PRESUPUESTO" } });
     try {
       const equipo = await e.pedir("equipo", "GET", `/v1/propiedades/${propA}/reparaciones`);
       const [obraEquipo] = equipo.cuerpo.obras;
       assert.equal(obraEquipo.orden, null);
       assert.equal(obraEquipo.margen, null);
-      assert.equal(obraEquipo.partidas.length, 2, "el equipo sigue viendo las líneas");
+      assert.equal(obraEquipo.partidas.length, 0, "lo cobrado por línea calza con lo cobrado de la orden: nada");
+      assert.deepEqual(equipo.cuerpo.totalPorRecinto, []);
       const ficha = await e.pedir("equipo", "GET", `/v1/propiedades/${propA}`);
       assert.deepEqual(ficha.cuerpo.cifras.cobradoReparaciones, []);
 

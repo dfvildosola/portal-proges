@@ -23,7 +23,6 @@ export function DialogoAbrirServicio({
   personas,
   propiedadInicial,
   numeroOrden,
-  textoBoton = "Abrir servicio",
   variante = "contorno",
   tamano,
 }: {
@@ -34,8 +33,7 @@ export function DialogoAbrirServicio({
   propiedadInicial?: string;
   /** El número de la orden de Odoo: al abrir bien, se va a la ficha nueva a enlazarla. */
   numeroOrden?: string;
-  /** El texto y el aspecto del botón que abre el diálogo. */
-  textoBoton?: string;
+  /** El aspecto del botón que abre el diálogo. */
   variante?: PropsDeBoton["variante"];
   tamano?: PropsDeBoton["tamano"];
 }) {
@@ -46,7 +44,7 @@ export function DialogoAbrirServicio({
   return (
     <Dialogo open={abierto} onOpenChange={setAbierto}>
       <DialogoDisparador render={<Boton variante={variante} tamano={tamano} />}>
-        <FolderPlus aria-hidden /> {textoBoton}
+        <FolderPlus aria-hidden /> Abrir servicio
       </DialogoDisparador>
       <DialogoContenido>
         <DialogoTitulo>Abrir un servicio</DialogoTitulo>

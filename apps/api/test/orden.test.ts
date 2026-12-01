@@ -54,8 +54,29 @@ const OBRA: OrdenOdoo = {
   lineas: [linea(401, 0, "Cocina", "RR-102", "Pintura de muros", 300_000), linea(402, 1, "Cocina", "RR-904", "Muebles", 700_000)],
 };
 
+// Una orden con una sección («Comisión»): sus líneas quedan con recinto. En una venta igual son
+// solo una lista para leer (ADR 0018 §1).
+const conSeccion = (id: number, numero: string): OrdenOdoo => ({
+  ...VENTA,
+  id,
+  numero,
+  estado: "sale",
+  cuentasAnaliticas: [],
+  recintos: ["Comisión"],
+  lineas: [linea(501, 0, "Comisión", "SC-600", "Comisión por servicio de corretaje", 1_000_000)],
+});
+const SECCION_1 = conSeccion(750_000_000 + unico, `SEC1-${unico}`);
+const SECCION_2 = conSeccion(751_000_000 + unico, `SEC2-${unico}`);
+// Órdenes para enlazar dos veces (una después de la otra, y a la vez).
+const DOBLE_1 = { ...SECCION_1, id: 752_000_000 + unico, numero: `DOB1-${unico}` };
+const DOBLE_2 = { ...SECCION_1, id: 753_000_000 + unico, numero: `DOB2-${unico}` };
+// Una administración confirmada que se cancelará, para desenlazarla mientras alguien trabaja.
+const CANCELABLE = { ...ADMIN, id: 754_000_000 + unico, numero: `CAN-${unico}` };
+
 // Lo que «Odoo» tiene en este momento: cada prueba lo cambia como si alguien trabajara en Odoo.
-const enOdoo = new Map<string, OrdenOdoo>([VENTA, ADMIN, OBRA].map((o) => [o.numero, o]));
+const enOdoo = new Map<string, OrdenOdoo>(
+  [VENTA, ADMIN, OBRA, SECCION_1, SECCION_2, DOBLE_1, DOBLE_2, CANCELABLE].map((o) => [o.numero, o]),
+);
 let vivas: OrdenViva[] = [];
 let odooCaido = false;
 
@@ -67,6 +88,12 @@ let ventaId: string;
 let adminId: string;
 let obraId: string;
 let abiertoRepartirId: string;
+let conOrdenRepartirId: string;
+
+type Tipo = "VENTA" | "ARRIENDO" | "ADMINISTRACION" | "OBRA";
+const nuevoServicio = (propertyId: string, tipo: Tipo, extra: object = {}) =>
+  db.servicioEnCurso.create({ data: { organizationId: e.ids.clienteA, propertyId, servicioId: catalogoId, tipo, ...extra } });
+const esperar = (ms: number) => new Promise((listo) => setTimeout(listo, ms));
 
 before(async () => {
   e = await crearEscenario({
@@ -91,15 +118,24 @@ before(async () => {
     });
   propiedadVentaId = (await propiedad(`Agustinas 715 dpto 708 (${unico})`, { rolSII: ROL })).id;
   propiedadRepartirId = (await propiedad(`Monjitas 550 dpto 16 (${unico})`, { odooCuentaAnalitica: CUENTA_REPARTIR })).id;
-  const servicio = (propertyId: string, tipo: "VENTA" | "ARRIENDO" | "ADMINISTRACION" | "OBRA", extra: object = {}) =>
-    db.servicioEnCurso.create({ data: { organizationId: e.ids.clienteA, propertyId, servicioId: catalogoId, tipo, ...extra } });
-  ventaId = (await servicio(propiedadVentaId, "VENTA")).id;
-  adminId = (await servicio(propiedadVentaId, "ADMINISTRACION")).id;
-  obraId = (await servicio(propiedadVentaId, "OBRA")).id;
-  abiertoRepartirId = (await servicio(propiedadRepartirId, "VENTA")).id;
-  // Estos dos no se sugieren en Repartir: uno espera que la jefatura lo revise y el otro ya terminó.
-  await servicio(propiedadRepartirId, "OBRA", { porRevisar: true });
-  await servicio(propiedadRepartirId, "ARRIENDO", { estado: "TERMINADO" });
+  ventaId = (await nuevoServicio(propiedadVentaId, "VENTA")).id;
+  adminId = (await nuevoServicio(propiedadVentaId, "ADMINISTRACION")).id;
+  obraId = (await nuevoServicio(propiedadVentaId, "OBRA")).id;
+  abiertoRepartirId = (await nuevoServicio(propiedadRepartirId, "VENTA")).id;
+  // Estos tres no se sugieren en Repartir: uno espera que la jefatura lo revise, otro ya terminó y
+  // el último ya tiene su orden (un servicio lleva 0 o 1).
+  await nuevoServicio(propiedadRepartirId, "OBRA", { porRevisar: true });
+  await nuevoServicio(propiedadRepartirId, "ARRIENDO", { estado: "TERMINADO" });
+  conOrdenRepartirId = (await nuevoServicio(propiedadRepartirId, "ARRIENDO")).id;
+  await db.ordenDueno.create({
+    data: {
+      organizationId: e.ids.clienteA,
+      servicioEnCursoId: conOrdenRepartirId,
+      numero: `YA-${unico}`,
+      odooOrderId: 755_000_000 + unico,
+      total: "100000",
+    },
+  });
 });
 
 after(async () => {
@@ -203,6 +239,39 @@ describe("la orden en un servicio que no es obra", () => {
     // Una cancelada no se puede enlazar a otro servicio.
     assert.equal((await enlazar(abiertoRepartirId, ADMIN.numero, false)).estado, 409);
   });
+
+  test("una VENTA cuya orden trae una sección se cierra y se cancela aquí: solo la obra va al cierre de la obra", async () => {
+    for (const [orden, resultado] of [
+      [SECCION_1, "TERMINADO"],
+      [SECCION_2, "CANCELADO"],
+    ] as const) {
+      const s = await nuevoServicio(propiedadVentaId, "VENTA");
+      assert.equal((await enlazar(s.id, orden.numero)).estado, 200);
+      assert.equal(await db.partida.count({ where: { servicioEnCursoId: s.id, recinto: "Comisión" } }), 1);
+      const r = await e.pedir("equipo", "POST", `/v1/servicios/${s.id}/cerrar`, { resultado, motivo: "Prueba" });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo.estado, resultado);
+    }
+  });
+
+  test("una orden se enlaza a un solo servicio: la segunda vez da 409, una después de la otra y a la vez", async () => {
+    const [primero, segundo] = [await nuevoServicio(propiedadVentaId, "VENTA"), await nuevoServicio(propiedadVentaId, "VENTA")];
+    assert.equal((await enlazar(primero.id, DOBLE_1.numero)).estado, 200);
+    const repetida = await enlazar(segundo.id, DOBLE_1.numero);
+    assert.equal(repetida.estado, 409);
+    assert.match(repetida.cuerpo.error.mensaje, new RegExp(`La orden ${DOBLE_1.numero} ya está enlazada a otro servicio`));
+    // El que ya tiene orden no recibe otra: se le dice cómo ponerla al día.
+    const otra = await enlazar(primero.id, DOBLE_2.numero);
+    assert.equal(otra.estado, 409);
+    assert.match(otra.cuerpo.error.mensaje, /Usa «Volver a traer la orden» para ponerla al día/);
+
+    // Dos personas a la vez: la base deja pasar una sola (llave única); la otra recibe el 409.
+    const [a, b] = [await nuevoServicio(propiedadVentaId, "VENTA"), await nuevoServicio(propiedadVentaId, "VENTA")];
+    const respuestas = await Promise.all([enlazar(a.id, DOBLE_2.numero), enlazar(b.id, DOBLE_2.numero)]);
+    assert.deepEqual(respuestas.map((r) => r.estado).sort(), [200, 409], JSON.stringify(respuestas.map((r) => r.cuerpo)));
+    assert.match(respuestas.find((r) => r.estado === 409)?.cuerpo.error.mensaje, /ya está enlazada a otro servicio/);
+    assert.equal(await db.ordenDueno.count({ where: { odooOrderId: DOBLE_2.id } }), 1);
+  });
 });
 
 describe("desenlazar", () => {
@@ -225,6 +294,8 @@ describe("desenlazar", () => {
     const negada = await e.pedir("equipo", "DELETE", `/v1/servicios/${adminId}/orden`);
     assert.equal(negada.estado, 409);
     assert.match(negada.cuerpo.error.mensaje, /«Gestión de desalojos» \(avance 25 %\)/);
+    // No aconseja deshacer el trabajo: una recepción no se deshace.
+    assert.doesNotMatch(negada.cuerpo.error.mensaje, /quita/);
     assert.equal(await db.ordenDueno.count({ where: { servicioEnCursoId: adminId } }), 1);
 
     await db.partida.update({ where: { id: primera.id }, data: { avance: 0 } });
@@ -235,6 +306,61 @@ describe("desenlazar", () => {
     assert.equal(await db.partida.count({ where: { servicioEnCursoId: adminId } }), 0);
     // Sin orden, no hay nada que desenlazar.
     assert.equal((await e.pedir("equipo", "DELETE", `/v1/servicios/${adminId}/orden`)).estado, 409);
+  });
+
+  // Dos personas a la vez sobre la misma línea. Una transacción abierta a mano hace de «la otra
+  // persona», y se suelta después de dar tiempo a que la petición llegue al candado.
+  describe("al mismo tiempo que alguien trabaja en una línea", () => {
+    let servicioId: string;
+    let lineaId: string;
+
+    before(async () => {
+      servicioId = (await nuevoServicio(propiedadVentaId, "ADMINISTRACION")).id;
+      assert.equal((await enlazar(servicioId, CANCELABLE.numero)).estado, 200);
+      enOdoo.set(CANCELABLE.numero, { ...CANCELABLE, estado: "cancel" });
+      lineaId = (await db.partida.findFirstOrThrow({ where: { servicioEnCursoId: servicioId }, orderBy: { posicion: "asc" } })).id;
+    });
+
+    test("desenlazar espera a quien está marcando avance y entonces se niega: el avance no se pierde", async () => {
+      let terminar = () => {};
+      let marco = () => {};
+      const yaMarco = new Promise<void>((listo) => (marco = listo));
+      const marcando = db.$transaction(async (tx) => {
+        await tx.partida.update({ where: { id: lineaId }, data: { avance: 25 } });
+        marco();
+        await new Promise<void>((listo) => (terminar = listo));
+      });
+      await yaMarco;
+      const desenlazando = e.pedir("equipo", "DELETE", `/v1/servicios/${servicioId}/orden`);
+      await esperar(300);
+      terminar();
+      await marcando;
+      const r = await desenlazando;
+      assert.equal(r.estado, 409, JSON.stringify(r.cuerpo));
+      assert.match(r.cuerpo.error.mensaje, /avance 25 %/);
+      assert.equal((await db.partida.findUniqueOrThrow({ where: { id: lineaId } })).avance, 25);
+    });
+
+    test("marcar avance en una línea que se borró al desenlazar responde 404 y no 500", async () => {
+      let borrar = () => {};
+      let bloqueo = () => {};
+      const yaBloqueo = new Promise<void>((listo) => (bloqueo = listo));
+      // Lo mismo que hace desenlazar: bloquea la línea y después borra la orden (y sus líneas).
+      const desenlazando = db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Partida" WHERE id = ${lineaId} FOR UPDATE`;
+        bloqueo();
+        await new Promise<void>((listo) => (borrar = listo));
+        await tx.ordenDueno.deleteMany({ where: { servicioEnCursoId: servicioId } });
+      });
+      await yaBloqueo;
+      const marcando = e.pedir("equipo", "PATCH", `/v1/partidas/${lineaId}`, { avance: 50 });
+      await esperar(300);
+      borrar();
+      await desenlazando;
+      const r = await marcando;
+      assert.equal(r.estado, 404, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo.error.mensaje, "Esa línea ya no existe: la orden se desenlazó.");
+    });
   });
 });
 
@@ -274,10 +400,31 @@ describe("Repartir: las órdenes vivas sin servicio", () => {
         direccion: `Monjitas 550 dpto 16 (${unico})`,
         comuna: "Santiago",
         clienteNombre: (await db.organizacion.findUniqueOrThrow({ where: { id: e.ids.clienteA } })).nombre,
-        // Solo el abierto ya revisado: ni el «por revisar» ni el terminado.
+        // Solo el abierto ya revisado y sin orden: ni el «por revisar», ni el terminado, ni el que
+        // ya tiene su orden.
         serviciosAbiertos: [{ id: abiertoRepartirId, tipo: "VENTA", nombre: `Prueba orden ${unico}` }],
       },
     ]);
+    assert.ok(
+      !n1.propiedades[0].serviciosAbiertos.some((s: { id: string }) => s.id === conOrdenRepartirId),
+      "un servicio que ya tiene orden no se ofrece para enlazar otra",
+    );
+  });
+
+  test("una orden rara (en dólares, o con un estado que el portal no conoce) se salta y se avisa; las demás se muestran", async () => {
+    vivas = [
+      viva(756_000_000 + unico, `N3-${unico}`, "2026-11-10", []),
+      { ...viva(757_000_000 + unico, `USD-${unico}`, "2026-11-11", []), moneda: "USD" },
+      { ...viva(758_000_000 + unico, `RARA-${unico}`, "2026-11-12", []), estado: "rara" },
+    ];
+    const r = await e.pedir("equipo", "GET", "/v1/odoo/ordenes-sin-enlazar");
+    assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+    assert.deepEqual(r.cuerpo.items.map((o: { numero: string }) => o.numero), [`N3-${unico}`]);
+    assert.equal(
+      r.cuerpo.odooError,
+      `No se muestran: USD-${unico} (la orden está en USD y el portal solo maneja CLP y UF); ` +
+        `RARA-${unico} (Odoo entregó la orden con un estado que el portal no conoce: «rara»).`,
+    );
   });
 
   test("un dueño o una llave no la ven (403)", async () => {

@@ -9,7 +9,7 @@
 //
 // Nada de esto mira el tipo del servicio: una obra, una venta o una administración enlazan su
 // orden igual (ADR 0018). En una obra las líneas son partidas con avance; en lo demás, una lista.
-import { db } from "@proges/db";
+import { db, Prisma } from "@proges/db";
 import type * as contrato from "@proges/contrato";
 import { ErrorApi } from "../../errores";
 import type { OrdenOdoo } from "../../integraciones/odoo";
@@ -40,7 +40,8 @@ async function traerOrden(odoo: Odoo, numero: string): Promise<OrdenLeida> {
   } catch (e) {
     const mensaje = e instanceof Error ? e.message : "No se pudo leer la orden en Odoo.";
     if (/^No existe la orden/.test(mensaje)) throw new ErrorApi(404, mensaje, { numero: mensaje });
-    throw new ErrorApi(502, `Odoo no respondió: ${mensaje}`);
+    // «Odoo no respondió en 15 segundos.» ya dice que es Odoo: no se le antepone de nuevo.
+    throw new ErrorApi(502, mensaje.startsWith("Odoo") ? mensaje : `Odoo no respondió: ${mensaje}`);
   }
   try {
     return { orden, estado: estadoDeOrden(orden.estado), facturacion: facturacionDeOrden(orden.facturacion) };
@@ -62,7 +63,7 @@ function exigirMismaOrden(leida: OrdenLeida, odooOrderId: number): void {
 // Una orden se enlaza a un solo servicio.
 async function exigirOrdenLibre(servicio: ServicioCargado, orden: OrdenOdoo): Promise<void> {
   if (servicio.orden) {
-    throw new ErrorApi(409, `Este servicio ya tiene la orden ${servicio.orden.numero}. Usa «actualizar» para ponerla al día.`, {
+    throw new ErrorApi(409, `Este servicio ya tiene la orden ${servicio.orden.numero}. Usa «Volver a traer la orden» para ponerla al día.`, {
       numero: "Este servicio ya tiene una orden enlazada.",
     });
   }
@@ -75,6 +76,18 @@ async function exigirOrdenLibre(servicio: ServicioCargado, orden: OrdenOdoo): Pr
     const mensaje = `La orden ${orden.numero} ya está enlazada a otro servicio: «${catalogo.nombre}» en ${property.direccion}.`;
     throw new ErrorApi(409, mensaje, { numero: mensaje });
   }
+}
+
+// Las columnas de la llave única que chocó en un P2002 («ya existe uno igual»). Prisma 7 con el
+// adaptador de Postgres no llena `meta.target`: las trae en `meta.driverAdapterError.cause.
+// constraint.fields`, entre comillas ("odooOrderId"). Se leen los dos lugares, sin las comillas.
+function camposDelChoque(e: Prisma.PrismaClientKnownRequestError): string[] {
+  const meta = e.meta as
+    | { target?: unknown; driverAdapterError?: { cause?: { constraint?: { fields?: unknown } } } }
+    | undefined;
+  const campos = meta?.target ?? meta?.driverAdapterError?.cause?.constraint?.fields;
+  if (typeof campos === "string") return [campos.replaceAll('"', "")];
+  return Array.isArray(campos) ? campos.map((c) => String(c).replaceAll('"', "")) : [];
 }
 
 // Lo que el equipo tiene que saber antes de confirmar.
@@ -151,12 +164,10 @@ export async function revisarOEnlazarOrden(
   const guardarCuenta = !servicio.property.odooCuentaAnalitica && cuenta !== null;
 
   try {
-    // Todo o nada: la orden, sus partidas y la cuenta quedan juntas, o no queda nada.
+    // Todo o nada: la orden, sus partidas y la cuenta quedan juntas, o no queda nada. Si otra
+    // persona enlazó esta orden (o una orden a este servicio) mientras tanto, la base lo rechaza
+    // con sus llaves únicas y el catch de abajo lo explica.
     await db.$transaction(async (tx) => {
-      // Se vuelve a mirar dentro de la transacción por si otra persona la enlazó mientras tanto.
-      const repetida = await tx.ordenDueno.findFirst({ where: { odooOrderId: orden.id }, select: { id: true } });
-      if (repetida) throw new ErrorApi(409, `La orden ${orden.numero} ya está enlazada a otro servicio.`);
-
       const creada = await tx.ordenDueno.create({
         data: {
           organizationId: orgId,
@@ -187,8 +198,15 @@ export async function revisarOEnlazarOrden(
       }
     });
   } catch (e) {
-    // Dos personas enlazando el mismo servicio a la vez: la segunda choca con la llave única.
-    if ((e as { code?: string }).code === "P2002") throw new ErrorApi(409, "Este servicio ya tiene una orden enlazada.");
+    // Dos enlaces a la vez: el segundo choca con una llave única. Cuál dice qué pasó.
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      const campos = camposDelChoque(e);
+      if (campos.includes("odooOrderId")) {
+        const mensaje = `La orden ${orden.numero} ya está enlazada a otro servicio.`;
+        throw new ErrorApi(409, mensaje, { numero: mensaje });
+      }
+      if (campos.includes("servicioEnCursoId")) throw new ErrorApi(409, "Este servicio ya tiene una orden enlazada.");
+    }
     throw e;
   }
   return { enlazada: true, revision, mensaje: `Orden ${orden.numero} enlazada: ${plan.nuevas.length} líneas.` };
@@ -315,7 +333,12 @@ export async function desenlazarOrden(odoo: Odoo, servicio: ServicioCargado): Pr
   }
 
   const borradas = await db.$transaction(async (tx) => {
-    // Se mira dentro de la transacción: si alguien marca avance mientras tanto, no se borra.
+    // Primero se bloquean las líneas de la orden, como poner un candado en cada una: quien quiera
+    // marcar avance, recibir, asignar maestro o colgarle una foto o un presupuesto espera a que
+    // esto termine (y entonces la línea ya no existe: ver partidas.ts). Si alguien estaba
+    // marcando avance justo antes, aquí se espera a que termine y la revisión de abajo ya lo ve.
+    // Sin el candado, ese avance se podía guardar entre la revisión y el borrado, y perderse.
+    await tx.$queryRaw`SELECT id FROM "Partida" WHERE "ordenId" = ${ordenId} ORDER BY id FOR UPDATE`;
     const lineas = await tx.partida.findMany({
       where: { ordenId, servicioEnCursoId: servicio.id },
       orderBy: { posicion: "asc" },
@@ -323,14 +346,18 @@ export async function desenlazarOrden(odoo: Odoo, servicio: ServicioCargado): Pr
     });
     const conTrabajo = lineas.map((l) => ({ descripcion: l.descripcion, hay: trabajoEncima(l) })).filter((l) => l.hay.length > 0);
     if (conTrabajo.length > 0) {
-      const ejemplos = conTrabajo
-        .slice(0, 3)
+      // No se aconseja «quitar el trabajo»: una recepción o una foto no se deshacen. Solo se dice
+      // cuáles líneas lo tienen y que por eso la orden queda enlazada.
+      const MAX = 5;
+      const lista = conTrabajo
+        .slice(0, MAX)
         .map((l) => `«${l.descripcion}» (${l.hay.join(", ")})`)
         .join("; ");
-      const cuantas = conTrabajo.length === 1 ? "Una línea tiene" : `${conTrabajo.length} líneas tienen`;
+      const resto = conTrabajo.length > MAX ? ` y ${conTrabajo.length - MAX} más` : "";
+      const cuantas = conTrabajo.length === 1 ? "una línea tiene" : `${conTrabajo.length} líneas tienen`;
       throw new ErrorApi(
         409,
-        `No se puede desenlazar la orden ${numero}: ${cuantas} trabajo encima que se perdería: ${ejemplos}. Deja la orden enlazada o quita ese trabajo primero.`,
+        `No se puede desenlazar la orden ${numero}: desenlazar borra sus líneas, y ${cuantas} trabajo encima que se perdería: ${lista}${resto}.`,
       );
     }
     // Las líneas de la orden se borran solas con ella (en la base, «en cascada»).

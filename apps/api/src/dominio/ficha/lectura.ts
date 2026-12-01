@@ -27,7 +27,7 @@ import { esNuevo } from "../trabajo/tablero";
 import { construirHistorial, type DatosDeHistorial } from "./historial";
 import { cifrasDeObras, costoAprobado, margenDeObra, totalPorRecinto } from "./reparaciones";
 import { avancePonderado, hayCostoAprobado, planContraReal, type PartidaCuenta, type PresupuestoCuenta } from "../obra/obra";
-import { ordenQueCuenta } from "../obra/orden-odoo";
+import { estadoParaDueno, ordenQueCuenta } from "../obra/orden-odoo";
 
 // Qué servicios existen para quien mira. Nadie ve los cancelados aquí; un dueño tampoco los que
 // el equipo todavía no revisó o no confirmó.
@@ -223,10 +223,22 @@ export async function cargarDatosDeHistorial(propertyId: string, dueno: boolean)
         }),
     db.partida.findMany({
       where: { ...delServicio, recibidaEl: { not: null }, quitadaEnOdoo: false },
-      select: { id: true, servicioEnCursoId: true, recinto: true, descripcion: true, recepcion: true, recibidaEl: true, observacion: true },
+      select: {
+        id: true,
+        servicioEnCursoId: true,
+        recinto: true,
+        descripcion: true,
+        recepcion: true,
+        recibidaEl: true,
+        observacion: true,
+        orden: { select: { estado: true } },
+      },
     }),
   ]);
-  return { servicios, notas, eventos, visitas, ofertas, documentos, presupuestos, partidas };
+  // Al dueño no le llegan las recepciones de una orden que para él no existe (un borrador o una
+  // cancelada): la misma regla del panel de la obra (estadoParaDueno). Las anotadas a mano, sí.
+  const partidasQueVe = dueno ? partidas.filter((p) => p.orden === null || estadoParaDueno(p.orden.estado) !== null) : partidas;
+  return { servicios, notas, eventos, visitas, ofertas, documentos, presupuestos, partidas: partidasQueVe };
 }
 
 export async function historialDe(propertyId: string, dueno: boolean): Promise<HistorialItem[]> {
@@ -366,12 +378,14 @@ export async function reparacionesDe(propertyId: string, dueno: boolean, hoy: Da
     },
   });
 
-  // Una reparación cuenta su orden solo si está confirmada (ADR 0018): lo de esta pestaña es lo
-  // aprobado. Al dueño, además, no le llegan las líneas de un presupuesto que no está confirmado:
-  // solo las de la orden aprobada y las anotadas a mano (sin orden).
+  // Una reparación cuenta su orden solo si está confirmada (ADR 0018 §8): lo de esta pestaña es lo
+  // aprobado. Por eso tampoco entran las líneas de un presupuesto que no está confirmado, ni para
+  // el dueño ni para el equipo: solo las de la orden aprobada y las anotadas a mano (sin orden).
+  // Así lo cobrado por línea y el total por recinto calzan con lo cobrado de la orden. El equipo
+  // ve las líneas de un presupuesto en el panel de la obra, al lado de su estado.
   const conLoQueSeVe = servicios.map((s) => {
     const orden = ordenQueCuenta(s.orden);
-    const partidas = dueno ? s.partidas.filter((p) => p.ordenId === null || p.ordenId === orden?.id) : s.partidas;
+    const partidas = s.partidas.filter((p) => p.ordenId === null || p.ordenId === orden?.id);
     return { ...s, orden, partidas };
   });
 

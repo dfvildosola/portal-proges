@@ -24,21 +24,35 @@ function variable(nombre: string): string {
   return valor;
 }
 
+// Cuánto se le espera a Odoo en cada llamada. Sin tope, un Odoo colgado dejaría la pantalla
+// cargando hasta que el navegador se rinda; con él, la persona ve un mensaje claro y puede
+// volver a intentar.
+const ESPERA_MAXIMA_MS = 15_000;
+
 // Odoo habla JSON-RPC en /jsonrpc: se le dice qué servicio, qué método y con qué argumentos.
 async function rpc(service: string, method: string, args: unknown[]): Promise<unknown> {
   const url = variable("ODOO_URL").replace(/\/+$/, "");
-  const res = await fetch(`${url}/jsonrpc`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: 1 }),
-  });
-  if (!res.ok) throw new Error(`Odoo respondió ${res.status} en ${service}.${method}`);
-  const json = (await res.json()) as {
-    result?: unknown;
-    error?: { data?: { message?: string }; message?: string };
-  };
-  if (json.error) throw new Error(`Odoo: ${json.error.data?.message ?? json.error.message}`);
-  return json.result;
+  try {
+    const res = await fetch(`${url}/jsonrpc`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: 1 }),
+      // El tope cubre también leer la respuesta (res.json), no solo que conteste.
+      signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+    });
+    if (!res.ok) throw new Error(`Odoo respondió ${res.status} en ${service}.${method}`);
+    const json = (await res.json()) as {
+      result?: unknown;
+      error?: { data?: { message?: string }; message?: string };
+    };
+    if (json.error) throw new Error(`Odoo: ${json.error.data?.message ?? json.error.message}`);
+    return json.result;
+  } catch (e) {
+    if ((e as { name?: string }).name === "TimeoutError") {
+      throw new Error(`Odoo no respondió en ${ESPERA_MAXIMA_MS / 1000} segundos.`);
+    }
+    throw e;
+  }
 }
 
 // El número de usuario de Odoo, que se pide una vez y se guarda mientras viva el servidor.

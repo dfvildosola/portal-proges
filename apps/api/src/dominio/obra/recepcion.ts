@@ -13,7 +13,7 @@ import type { Drive } from "../../integraciones/tipos";
 import { espacioParaEscribirEn, exigirEquipo } from "../../permisos";
 import { exigirResponsableValido } from "../trabajo/pedidos";
 import { TIPOS_DE_FOTO, archivosDe, textoDeTareaCorreccion, textoONull, validarFotos } from "./formulario";
-import { exigirAbierto } from "./permisos-obra";
+import { exigirAbierto, siLaLineaSigue } from "./permisos-obra";
 
 export async function recibirPartida(
   quien: Quien,
@@ -74,7 +74,8 @@ export async function recibirPartida(
   }
 
   const ahora = new Date();
-  const tareaId = await db.$transaction(async (tx) => {
+  // Si la orden se desenlazó mientras se subían las fotos, la línea ya no está: 404, no 500.
+  const tareaId = await siLaLineaSigue(() => db.$transaction(async (tx) => {
     await tx.partida.update({
       where: { id: partida.id },
       data: {
@@ -125,7 +126,7 @@ export async function recibirPartida(
       await tx.foto.create({ data: { organizationId: orgId, partidaId: partida.id, ...s } });
     }
     return tarea;
-  });
+  }));
 
   return { partidaId: partida.id, recepcion: pedido.resultado, tareaId, fotos: subidas.length };
 }

@@ -63,14 +63,19 @@ model OrdenDueno {
   total             Decimal          @db.Decimal(14, 2) // sin impuesto
   moneda            Currency         @default(CLP)
   facturado         Decimal          @default(0) @db.Decimal(14, 2)
-  // Las órdenes enlazadas antes de guardar el estado quedan CONFIRMADA y NADA; «Actualizar» las corrige.
-  estado            EstadoOrden      @default(CONFIRMADA)
+  // Las órdenes enlazadas antes de guardar el estado quedan PRESUPUESTO y NADA hasta que alguien
+  // aprieta «Volver a traer la orden»: si no se sabe, el dueño no la ve (mejor esconder que mostrarle
+  // «Aprobado» algo que no aprobó). Toda orden nueva guarda su estado real al enlazarse.
+  estado            EstadoOrden      @default(PRESUPUESTO)
   facturacion       FacturacionOrden @default(NADA)
   traidaEl          DateTime         @default(now())
 
   servicioEnCurso ServicioEnCurso @relation(fields: [servicioEnCursoId], references: [id], onDelete: Cascade)
   partidas        Partida[]
 
+  // Una orden de Odoo se enlaza a un solo servicio: la base lo asegura aunque dos personas la
+  // enlacen en el mismo instante (si no, lo cobrado se contaría dos veces).
+  @@unique([odooOrderId])
   @@index([organizationId])
 }
 

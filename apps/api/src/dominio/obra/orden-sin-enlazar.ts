@@ -7,10 +7,12 @@
 // confirma: desde ahí se va a Revisar y Enlazar, como desde la ficha.
 //
 // Si Odoo no responde, Repartir no se cae: la bandeja viene vacía y con el mensaje del error, y
-// el resto de la pantalla sigue funcionando.
+// el resto de la pantalla sigue funcionando. Si solo una orden trae algo raro (una moneda que no
+// es CLP ni UF), se salta esa y se avisa cuál: las demás se muestran.
 import { db } from "@proges/db";
 import type * as contrato from "@proges/contrato";
 import type { Quien } from "../../acceso/quien";
+import type { OrdenViva } from "../../integraciones/odoo";
 import type { Odoo } from "../../integraciones/tipos";
 import { espaciosQueLee } from "../../permisos";
 import { aFechaISO, aMonto } from "../../util/al-contrato";
@@ -37,31 +39,58 @@ export function deLaMasNueva(a: { id: number; fecha: Date | null }, b: { id: num
   return fa !== fb ? fb - fa : b.id - a.id;
 }
 
-// Lee Odoo y lo traduce. Un estado o una moneda que el portal no conoce cuenta como falla de Odoo:
-// se avisa con su mensaje, no se adivina.
-async function leerVivas(odoo: Odoo): Promise<{ vivas: OrdenSuelta[]; odooError: null } | { vivas: []; odooError: string }> {
+// Una orden de Odoo en las palabras del portal. Un estado, una facturación o una moneda que el
+// portal no conoce lanza un Error con el motivo: no se adivina.
+function traducir(o: OrdenViva): OrdenSuelta {
+  return {
+    id: o.id,
+    numero: o.numero,
+    estado: estadoDeOrden(o.estado),
+    facturacion: facturacionDeOrden(o.facturacion),
+    clienteOdoo: o.cliente,
+    fecha: o.fecha,
+    total: aMonto(o.total, monedaDeOrden(o.moneda)),
+    lineas: o.lineas,
+    cuentasAnaliticas: codigosDeCuentas(o.cuentasAnaliticas),
+  };
+}
+
+// El motivo, para ir entre paréntesis después del número: sin el punto final y con minúscula
+// («la orden está en USD…»), salvo que empiece con «Odoo».
+function motivoDe(e: unknown): string {
+  const texto = (e instanceof Error ? e.message : "no se pudo leer").trim().replace(/\.$/, "");
+  return texto.startsWith("Odoo") ? texto : texto.charAt(0).toLowerCase() + texto.slice(1);
+}
+
+type Lectura = { caido: true; mensaje: string } | { caido: false; vivas: OrdenSuelta[]; aviso: string | null };
+
+// Lee Odoo y traduce orden por orden. Si Odoo no respondió, no hay nada que mostrar. Si solo
+// algunas órdenes traen algo que el portal no entiende, esas se saltan y el aviso dice cuáles y
+// por qué; las demás se muestran igual (una orden en dólares no vacía la bandeja entera).
+async function leerVivas(odoo: Odoo): Promise<Lectura> {
+  let crudas: OrdenViva[];
   try {
-    const vivas = (await odoo.ordenesVivas()).map((o) => ({
-      id: o.id,
-      numero: o.numero,
-      estado: estadoDeOrden(o.estado),
-      facturacion: facturacionDeOrden(o.facturacion),
-      clienteOdoo: o.cliente,
-      fecha: o.fecha,
-      total: aMonto(o.total, monedaDeOrden(o.moneda)),
-      lineas: o.lineas,
-      cuentasAnaliticas: codigosDeCuentas(o.cuentasAnaliticas),
-    }));
-    return { vivas, odooError: null };
+    crudas = await odoo.ordenesVivas();
   } catch (e) {
     const mensaje = e instanceof Error ? e.message : "error desconocido";
-    return { vivas: [], odooError: mensaje.startsWith("Odoo") ? mensaje : `Odoo no respondió: ${mensaje}` };
+    return { caido: true, mensaje: mensaje.startsWith("Odoo") ? mensaje : `Odoo no respondió: ${mensaje}` };
   }
+  const vivas: OrdenSuelta[] = [];
+  const saltadas: string[] = [];
+  for (const o of crudas) {
+    try {
+      vivas.push(traducir(o));
+    } catch (e) {
+      saltadas.push(`${o.numero} (${motivoDe(e)})`);
+    }
+  }
+  return { caido: false, vivas, aviso: saltadas.length > 0 ? `No se muestran: ${saltadas.join("; ")}.` : null };
 }
 
 export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contrato.OrdenesSinEnlazar> {
-  const { vivas, odooError } = await leerVivas(odoo);
-  if (odooError !== null) return { items: [], odooError };
+  const lectura = await leerVivas(odoo);
+  if (lectura.caido) return { items: [], odooError: lectura.mensaje };
+  const { vivas, aviso } = lectura;
 
   // Las que ya cuelgan de un servicio, en cualquier espacio: una orden se enlaza una sola vez.
   const enlazadas = new Set(
@@ -94,12 +123,14 @@ export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contr
     candidatas.length === 0
       ? []
       : db.servicioEnCurso.findMany({
-          // Los abiertos que el equipo ya revisó: a uno de ellos se puede enlazar la orden.
+          // Los abiertos que el equipo ya revisó y todavía no tienen orden: a uno de ellos se puede
+          // enlazar (un servicio lleva 0 o 1 orden; al que ya tiene una, enlazar le daría 409).
           where: {
             propertyId: { in: candidatas.map((p) => p.id) },
             organizationId: { in: [...new Set(candidatas.map((p) => p.organizationId))] },
             estado: "ABIERTO",
             porRevisar: false,
+            orden: null,
           },
           orderBy: { abiertoEl: "asc" },
           select: { id: true, tipo: true, propertyId: true, servicio: { select: { nombre: true } } },
@@ -134,5 +165,5 @@ export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contr
           .map((s) => ({ id: s.id, tipo: s.tipo, nombre: s.servicio.nombre })),
       })),
   }));
-  return { items, odooError: null };
+  return { items, odooError: aviso };
 }
