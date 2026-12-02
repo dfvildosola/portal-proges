@@ -1,4 +1,4 @@
-// Contrato del área: obra (orden de Odoo, partidas, presupuestos, facturas, recepción) y maestros.
+// Contrato del área: obra (partidas, presupuestos, facturas, recepción) y maestros. La orden de Odoo está en orden.ts.
 //
 // La obra es la carpeta de una reparación en una constructora: adentro va el contrato con el
 // dueño (la orden de Odoo), cada presupuesto de maestro, las facturas que llegan y la hoja de
@@ -15,6 +15,7 @@
 // (multipart) va como texto simple, porque un formulario no lleva objetos.
 import { z } from "zod";
 import { FechaHoraISO, FechaISO, Id, Monto } from "./comun";
+import { EstadoOrden, FacturacionOrden } from "./orden";
 
 // ---------------------------------------------------------------------------
 // Piezas que se repiten
@@ -169,11 +170,12 @@ export const ObraDueno = z
     orden: z
       .object({
         numero: z.string().meta({ description: "El número de la orden en Odoo («S00047»)." }),
+        estado: z.enum(["ENVIADO", "CONFIRMADA"]).meta({ description: "El dueño solo ve un presupuesto ya enviado o una orden confirmada." }),
         total: Monto.meta({ description: "Lo que se le cobra al dueño (sin impuesto)." }),
         anticipado: Monto.meta({ description: "Lo que el dueño ya pagó como anticipo." }),
       })
       .nullable()
-      .meta({ description: "null si todavía no se enlaza la orden de Odoo." }),
+      .meta({ description: "null si todavía no se enlaza la orden de Odoo, o si está en borrador o cancelada (entonces tampoco hay recintos)." }),
     avance: z.number().meta({ description: "El avance de toda la obra, 0 a 100." }),
     recepcion: ResumenRecepcion,
     recintos: z.array(RecintoDueno),
@@ -298,6 +300,8 @@ export const ObraEquipo = z
       .object({
         numero: z.string(),
         odooOrderId: z.number().int(),
+        estado: EstadoOrden,
+        facturacion: FacturacionOrden,
         total: Monto.meta({ description: "Lo que se le cobra al dueño (sin impuesto)." }),
         facturadoAlDueno: Monto.meta({ description: "Lo que ya se le facturó al dueño (los anticipos)." }),
         traidaEl: FechaHoraISO,
@@ -322,61 +326,6 @@ export const ObraRespuesta = z
   .union([ObraEquipo, ObraDueno])
   .meta({ id: "ObraRespuesta", description: "El panel de la obra. El campo `vista` dice cuál es: «equipo» (completo) o «dueno» (recortado)." });
 export type ObraRespuesta = z.infer<typeof ObraRespuesta>;
-
-// ---------------------------------------------------------------------------
-// La orden de Odoo
-// ---------------------------------------------------------------------------
-
-export const OrdenPedido = z
-  .object({
-    numero: z.string().trim().min(1, "Escribe el número de la orden (por ejemplo S00047).").max(30, "El número es demasiado largo."),
-    confirmar: z
-      .boolean()
-      .default(false)
-      .meta({ description: "false (por defecto): solo revisa y dice qué se enlazaría, sin guardar nada. true: el equipo ya confirmó que la orden es de esta unidad; la guarda y crea sus partidas." }),
-  })
-  .meta({ id: "OrdenPedido", description: "Trae una orden de Odoo a un servicio. Primero se revisa; después se confirma." });
-export type OrdenPedido = z.infer<typeof OrdenPedido>;
-
-export const OrdenRevision = z
-  .object({
-    numero: z.string(),
-    clienteOdoo: z.string().nullable(),
-    estadoOdoo: z.string().meta({ description: "El estado de la orden en Odoo (sale, draft, cancel…)." }),
-    total: Monto,
-    facturadoAlDueno: Monto,
-    anticipos: z.number().int(),
-    recintos: z.number().int(),
-    partidas: z.number().int(),
-    cuentaAnalitica: z.string().nullable().meta({ description: "El código de la cuenta analítica de la orden." }),
-    propiedad: z.string().meta({ description: "La dirección de la propiedad del servicio." }),
-    veredicto: z.enum(["calza", "otra", "ninguna", "sin-cuenta"]).meta({
-      description: "La unidad sugerida por la cuenta analítica: calza (es esta propiedad), otra (es de otra del mismo cliente), ninguna (no calza con ninguna) o sin-cuenta. El equipo siempre confirma.",
-    }),
-    mensajeCuenta: z.string(),
-    avisos: z.array(z.string()),
-  })
-  .meta({ id: "OrdenRevision", description: "Lo que se va a enlazar, para que el equipo confirme." });
-export type OrdenRevision = z.infer<typeof OrdenRevision>;
-
-export const OrdenRespuesta = z
-  .object({
-    enlazada: z.boolean().meta({ description: "false: fue solo una revisión. true: la orden quedó enlazada." }),
-    revision: OrdenRevision,
-    mensaje: z.string().nullable(),
-  })
-  .meta({ id: "OrdenRespuesta" });
-export type OrdenRespuesta = z.infer<typeof OrdenRespuesta>;
-
-export const OrdenActualizada = z
-  .object({
-    nuevas: z.number().int(),
-    cambiadas: z.number().int(),
-    quitadasEnOdoo: z.number().int(),
-    mensaje: z.string(),
-  })
-  .meta({ id: "OrdenActualizada", description: "Lo que cambió al volver a traer la orden. El avance, la recepción y el maestro de cada partida no se tocan." });
-export type OrdenActualizada = z.infer<typeof OrdenActualizada>;
 
 // ---------------------------------------------------------------------------
 // Partidas: avance, maestro y recepción

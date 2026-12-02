@@ -19,6 +19,7 @@ import { pedidos } from "./pedidos";
 import { inicio } from "./inicio";
 import { catalogo } from "./catalogo";
 import { obra } from "./obra";
+import { orden } from "./orden";
 import { maestros } from "./maestros";
 import { venta } from "./venta";
 import { cartera } from "./cartera";
@@ -43,6 +44,7 @@ for (const router of [
   inicio, // pieza D
   catalogo, // pieza D
   obra, // pieza E
+  orden, // pieza E: la orden de Odoo de cualquier servicio (ADR 0018)
   maestros, // pieza E
   venta, // pieza F
   cartera, // pieza G

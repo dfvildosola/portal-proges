@@ -114,6 +114,12 @@ El reporte de venta de un servicio de venta o arriendo (precio y su historia, d�
 curl -s "$PROGES_API/v1/servicios/$ID_SERVICIO/venta" -H "Authorization: Bearer $PROGES_LLAVE"
 ```
 
+El presupuesto u orden de Odoo de un servicio, de cualquier tipo (número, estado, total y lo que incluye, sin el precio de cada línea). Solo aparece cuando Proges ya se lo envió al dueño o el dueño lo aprobó; si no, `orden` viene en `null`:
+
+```bash
+curl -s "$PROGES_API/v1/servicios/$ID_SERVICIO/orden" -H "Authorization: Bearer $PROGES_LLAVE"
+```
+
 Los documentos de una propiedad y el archivo de cada uno. La lista dice el estado de cada papel: `vigente`, `vence` (en los próximos 45 días), `vencido` o `falta`. El archivo es un PDF y se pide aparte, con el `id` de un documento de la lista:
 
 ```bash

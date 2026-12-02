@@ -66,7 +66,7 @@ function TarjetaDeObra({ obra, modo }: { obra: FichaObra; modo: ModoFicha }) {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Dato rotulo={esEquipo ? "Cobrado" : "Pagado"}>{obra.orden ? <Monto valor={obra.orden.cobrado} /> : <span className="text-soft">Sin orden</span>}</Dato>
+        <Dato rotulo={esEquipo ? "Cobrado" : "Pagado"}>{obra.orden ? <Monto valor={obra.orden.cobrado} /> : <span className="text-soft">Sin orden aprobada</span>}</Dato>
         {obra.costoMaestro !== undefined && (
           <Dato rotulo="Costo del maestro">
             <Monto valor={obra.costoMaestro} />

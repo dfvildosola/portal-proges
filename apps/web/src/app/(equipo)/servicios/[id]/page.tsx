@@ -8,6 +8,7 @@ import type { EquipoRespuesta, ServicioEquipo, ServicioFicha } from "@proges/con
 import { ChipEstado } from "@/componentes/comunes/chip-estado";
 import { EncabezadoDePagina } from "@/componentes/comunes/encabezado-de-pagina";
 import { Fecha } from "@/componentes/comunes/fecha";
+import { PresupuestoOdoo } from "@/componentes/orden/presupuesto-odoo";
 import { PanelObra } from "@/componentes/obra/panel-obra";
 import { BandaDeEspera } from "@/componentes/servicio/banda-de-espera";
 import { BitacoraDelServicio } from "@/componentes/servicio/bitacora-del-servicio";
@@ -36,8 +37,17 @@ function CargandoPanel() {
   );
 }
 
-export default async function Pagina({ params }: { params: Promise<{ id: string }> }) {
+export default async function Pagina({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ orden?: string | string[] }>;
+}) {
   const { id } = await params;
+  // `?orden=S00086` llega desde Repartir: deja el número ya escrito en el formulario de la orden.
+  const { orden } = await searchParams;
+  const numeroInicial = (Array.isArray(orden) ? orden[0] : orden)?.trim() || undefined;
   const rutaId = encodeURIComponent(id);
   const [ficha, equipo] = await Promise.all([
     pedir<ServicioFicha>(`/v1/servicios/${rutaId}`),
@@ -94,6 +104,12 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
         <BitacoraDelServicio servicioId={ficha.id} notas={ficha.notas} puedeAnotar />
         <div className="flex min-w-0 flex-col gap-5">
           <DatosDelServicio servicio={ficha} personas={personas} />
+          {/* En una obra la orden vive dentro del panel de la obra; en los demás servicios, aquí. */}
+          {!esObra && (
+            <Suspense fallback={<CargandoPanel />}>
+              <PresupuestoOdoo servicioId={ficha.id} editable={editable} numeroInicial={numeroInicial} />
+            </Suspense>
+          )}
           <HistorialDeEspera cambios={ficha.historialEspera} />
           {abierto && !ficha.porRevisar && <CerrarServicio servicioId={ficha.id} esObra={esObra} />}
         </div>
@@ -103,7 +119,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
           todo el ancho, debajo, y no apretadas en una columna. */}
       {esObra && (
         <Suspense fallback={<CargandoPanel />}>
-          <PanelObra servicioId={ficha.id} modo="equipo" />
+          <PanelObra servicioId={ficha.id} modo="equipo" numeroInicial={numeroInicial} />
         </Suspense>
       )}
       {tienePanelDeVenta && (

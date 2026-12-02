@@ -6,6 +6,7 @@
 import type {
   FacturasOdooRespuesta,
   OrdenActualizada,
+  OrdenDesenlazada,
   OrdenRespuesta,
 } from "@proges/contrato";
 import { archivoDe, casillaDe, ejecutar, textoDe, type ResultadoAccion } from "@/lib/acciones";
@@ -56,6 +57,13 @@ export async function enlazarOrden(servicioId: string, numero: string): Promise<
     () => llamar<OrdenRespuesta>("POST", `/v1/servicios/${idEnRuta(servicioId)}/orden`, { cuerpo: { numero, confirmar: true } }),
     fichaDe(servicioId),
   );
+}
+
+/** Suelta una orden cancelada en Odoo: se borran el enlace y sus líneas. La API se niega si no está cancelada o si alguna línea ya tiene trabajo encima, y su mensaje se muestra tal cual. */
+export async function desenlazarOrden(servicioId: string): Promise<ResultadoAccion> {
+  return ejecutar(() => llamar<OrdenDesenlazada>("DELETE", `/v1/servicios/${idEnRuta(servicioId)}/orden`), {
+    revalidar: fichaDe(servicioId),
+  });
 }
 
 /** Vuelve a traer la orden: agrega las partidas nuevas y marca las que Odoo ya no trae. */

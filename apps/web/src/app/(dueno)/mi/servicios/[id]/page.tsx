@@ -12,6 +12,7 @@ import { Fecha } from "@/componentes/comunes/fecha";
 import { nombreDelServicio } from "@/componentes/dueno/atendido/etiquetas-atendido";
 import { OfertasPorResponder } from "@/componentes/dueno/atendido/ofertas-por-responder";
 import { SeguimientoDelServicio } from "@/componentes/dueno/atendido/seguimiento";
+import { PresupuestoDelDueno } from "@/componentes/orden/presupuesto-del-dueno";
 import { PanelObra } from "@/componentes/obra/panel-obra";
 import { Tarjeta } from "@/componentes/ui/tarjeta";
 import { PanelVenta } from "@/componentes/venta/panel-venta";
@@ -76,6 +77,13 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
       <Suspense fallback={<Cargando />}>
         <SeguimientoDelServicio servicioId={ficha.id} notas={ficha.notas} />
       </Suspense>
+
+      {/* En una obra la orden ya sale dentro de su panel. */}
+      {!esObra && (
+        <Suspense fallback={null}>
+          <PresupuestoDelDueno servicioId={ficha.id} />
+        </Suspense>
+      )}
 
       {esObra && (
         <Suspense fallback={<Cargando />}>

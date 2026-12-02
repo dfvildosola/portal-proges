@@ -27,6 +27,7 @@ import { esNuevo } from "../trabajo/tablero";
 import { construirHistorial, type DatosDeHistorial } from "./historial";
 import { cifrasDeObras, costoAprobado, margenDeObra, totalPorRecinto } from "./reparaciones";
 import { avancePonderado, hayCostoAprobado, planContraReal, type PartidaCuenta, type PresupuestoCuenta } from "../obra/obra";
+import { estadoParaDueno, ordenQueCuenta } from "../obra/orden-odoo";
 
 // Qué servicios existen para quien mira. Nadie ve los cancelados aquí; un dueño tampoco los que
 // el equipo todavía no revisó o no confirmó.
@@ -222,10 +223,22 @@ export async function cargarDatosDeHistorial(propertyId: string, dueno: boolean)
         }),
     db.partida.findMany({
       where: { ...delServicio, recibidaEl: { not: null }, quitadaEnOdoo: false },
-      select: { id: true, servicioEnCursoId: true, recinto: true, descripcion: true, recepcion: true, recibidaEl: true, observacion: true },
+      select: {
+        id: true,
+        servicioEnCursoId: true,
+        recinto: true,
+        descripcion: true,
+        recepcion: true,
+        recibidaEl: true,
+        observacion: true,
+        orden: { select: { estado: true } },
+      },
     }),
   ]);
-  return { servicios, notas, eventos, visitas, ofertas, documentos, presupuestos, partidas };
+  // Al dueño no le llegan las recepciones de una orden que para él no existe (un borrador o una
+  // cancelada): la misma regla del panel de la obra (estadoParaDueno). Las anotadas a mano, sí.
+  const partidasQueVe = dueno ? partidas.filter((p) => p.orden === null || estadoParaDueno(p.orden.estado) !== null) : partidas;
+  return { servicios, notas, eventos, visitas, ofertas, documentos, presupuestos, partidas: partidasQueVe };
 }
 
 export async function historialDe(propertyId: string, dueno: boolean): Promise<HistorialItem[]> {
@@ -260,7 +273,7 @@ export async function fichaResumen(propiedad: Property, dueno: boolean, hoy: Dat
         porConfirmar: true,
         servicio: { select: { nombre: true } },
         responsable: { select: { nombre: true } },
-        orden: { select: { total: true, moneda: true } },
+        orden: { select: { total: true, moneda: true, estado: true } },
         // Los presupuestos de los maestros solo se leen para el equipo.
         presupuestos: dueno ? false : { where: { estado: "APROBADO" }, select: { tipo: true, estado: true, total: true, plazoDias: true } },
       },
@@ -279,7 +292,8 @@ export async function fichaResumen(propiedad: Property, dueno: boolean, hoy: Dat
   const obras = servicios
     .filter((s) => s.tipo === "OBRA")
     .map((s) => ({
-      orden: s.orden,
+      // Lo cobrado cuenta solo las órdenes confirmadas (ADR 0018): un presupuesto no es una venta.
+      orden: ordenQueCuenta(s.orden),
       costo: dueno ? 0 : costoAprobado((s.presupuestos ?? []).map(aPresupuestoCuenta)),
       conCostoAprobado: !dueno && hayCostoAprobado((s.presupuestos ?? []).map(aPresupuestoCuenta)),
     }));
@@ -339,7 +353,7 @@ export async function reparacionesDe(propertyId: string, dueno: boolean, hoy: Da
       cerradoEl: true,
       inicioObra: true,
       servicio: { select: { nombre: true } },
-      orden: { select: { numero: true, total: true, moneda: true } },
+      orden: { select: { id: true, numero: true, total: true, moneda: true, estado: true } },
       presupuestos: dueno ? false : { where: { estado: "APROBADO" }, select: { tipo: true, estado: true, total: true, plazoDias: true } },
       partidas: {
         where: { quitadaEnOdoo: false },
@@ -357,13 +371,25 @@ export async function reparacionesDe(propertyId: string, dueno: boolean, hoy: Da
           recepcion: true,
           observacion: true,
           quitadaEnOdoo: true,
+          ordenId: true,
           _count: { select: { fotos: true } },
         },
       },
     },
   });
 
-  const obras: FichaObra[] = servicios.map((s) => {
+  // Una reparación cuenta su orden solo si está confirmada (ADR 0018 §8): lo de esta pestaña es lo
+  // aprobado. Por eso tampoco entran las líneas de un presupuesto que no está confirmado, ni para
+  // el dueño ni para el equipo: solo las de la orden aprobada y las anotadas a mano (sin orden).
+  // Así lo cobrado por línea y el total por recinto calzan con lo cobrado de la orden. El equipo
+  // ve las líneas de un presupuesto en el panel de la obra, al lado de su estado.
+  const conLoQueSeVe = servicios.map((s) => {
+    const orden = ordenQueCuenta(s.orden);
+    const partidas = s.partidas.filter((p) => p.ordenId === null || p.ordenId === orden?.id);
+    return { ...s, orden, partidas };
+  });
+
+  const obras: FichaObra[] = conLoQueSeVe.map((s) => {
     const cuentas: PartidaCuenta[] = s.partidas.map((p) => ({
       avance: p.avance,
       recepcion: p.recepcion,
@@ -407,6 +433,6 @@ export async function reparacionesDe(propertyId: string, dueno: boolean, hoy: Da
 
   return {
     obras,
-    totalPorRecinto: totalPorRecinto(servicios.flatMap((s) => s.partidas)),
+    totalPorRecinto: totalPorRecinto(conLoQueSeVe.flatMap((s) => s.partidas)),
   };
 }

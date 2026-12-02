@@ -32,6 +32,7 @@ import {
   type PresupuestoCuenta,
 } from "../src/dominio/obra/obra";
 import { obra } from "../src/rutas/obra";
+import { orden } from "../src/rutas/orden";
 import { maestros } from "../src/rutas/maestros";
 
 const dia = (anio: number, mes: number, d: number) => new Date(Date.UTC(anio, mes - 1, d));
@@ -209,10 +210,11 @@ function ordenBase(id: number, numero: string): OrdenOdoo {
     id,
     numero,
     estado: "sale",
+    facturacion: "to invoice",
     cliente: "Cliente de prueba",
     total: 20_000_000,
     moneda: "CLP",
-    cuentaAnalitica: { codigo: "4390-15", nombre: "Monjitas 550 dpto 15" },
+    cuentasAnaliticas: [{ codigo: "4390-15", nombre: "Monjitas 550 dpto 15" }],
     recintos: ["Cocina", "Baño"],
     lineas: [L101, L102, L103, L104],
     anticipos: [
@@ -618,6 +620,7 @@ describe("la obra de punta a punta", () => {
       }
       assert.deepEqual(r.cuerpo.orden, {
         numero: ORDEN.numero,
+        estado: "CONFIRMADA",
         total: { valor: "20000000", moneda: "CLP" },
         anticipado: { valor: "500000", moneda: "CLP" },
       });
@@ -732,6 +735,7 @@ describe("la obra de punta a punta", () => {
     // las rutas de las otras piezas (que corren a la vez) estén completas.
     const solo = new OpenAPIHono();
     solo.route("/v1", obra);
+    solo.route("/v1", orden); // la orden de Odoo vive aparte desde el ADR 0018
     solo.route("/v1", maestros);
     const doc = solo.getOpenAPI31Document({ openapi: "3.1.0", info: { title: "prueba", version: "v1" } }) as unknown as {
       paths: Record<string, Record<string, { description?: string }>>;

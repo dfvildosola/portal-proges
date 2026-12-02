@@ -1,13 +1,15 @@
 "use client";
 // «Abrir servicio»: para un servicio que no vino de un pedido (llamó alguien, se acordó en
 // persona). Se elige la propiedad, el servicio del catálogo, quién lo lleva y una nota.
+// Desde un presupuesto de Odoo sin servicio (ADR 0018) llega con la propiedad ya elegida y el
+// número de la orden: al abrir, lleva a la ficha nueva para enlazarla.
 import { useState } from "react";
 import { FolderPlus } from "lucide-react";
 import type { CatalogoServicio, EquipoPersona, PropiedadResumen } from "@proges/contrato";
 import { CampoFormulario } from "@/componentes/comunes/campo-formulario";
 import { ErrorDeFormulario } from "@/componentes/comunes/error-de-formulario";
 import { AreaTexto } from "@/componentes/ui/area-texto";
-import { Boton } from "@/componentes/ui/boton";
+import { Boton, type PropsDeBoton } from "@/componentes/ui/boton";
 import { Dialogo, DialogoCerrar, DialogoContenido, DialogoDisparador, DialogoPie, DialogoTitulo } from "@/componentes/ui/dialogo";
 import { Select } from "@/componentes/ui/select";
 import { ETIQUETA_TIPO_SERVICIO } from "@/lib/etiquetas";
@@ -19,10 +21,21 @@ export function DialogoAbrirServicio({
   propiedades,
   catalogo,
   personas,
+  propiedadInicial,
+  numeroOrden,
+  variante = "contorno",
+  tamano,
 }: {
-  propiedades: PropiedadResumen[];
+  propiedades: Pick<PropiedadResumen, "id" | "direccion" | "comuna" | "clienteNombre">[];
   catalogo: CatalogoServicio[];
   personas: EquipoPersona[];
+  /** La propiedad que ya sale elegida (la que sugiere el presupuesto de Odoo). */
+  propiedadInicial?: string;
+  /** El número de la orden de Odoo: al abrir bien, se va a la ficha nueva a enlazarla. */
+  numeroOrden?: string;
+  /** El aspecto del botón que abre el diálogo. */
+  variante?: PropsDeBoton["variante"];
+  tamano?: PropsDeBoton["tamano"];
 }) {
   const [abierto, setAbierto] = useState(false);
   const { formProps, pendiente, errorGeneral, errorDe } = useFormulario(abrirServicio, { alExito: () => setAbierto(false) });
@@ -30,14 +43,22 @@ export function DialogoAbrirServicio({
   const tipos = [...new Set(catalogo.flatMap((s) => s.tipos))];
   return (
     <Dialogo open={abierto} onOpenChange={setAbierto}>
-      <DialogoDisparador render={<Boton variante="contorno" />}>
+      <DialogoDisparador render={<Boton variante={variante} tamano={tamano} />}>
         <FolderPlus aria-hidden /> Abrir servicio
       </DialogoDisparador>
       <DialogoContenido>
         <DialogoTitulo>Abrir un servicio</DialogoTitulo>
         <form {...formProps} className="flex flex-col gap-3">
+          {numeroOrden && (
+            <>
+              <input type="hidden" name="numeroOrden" value={numeroOrden} />
+              <p className="text-sm text-soft">
+                Al abrirlo te llevamos a su ficha para enlazar el presupuesto <b className="font-mono">{numeroOrden}</b>.
+              </p>
+            </>
+          )}
           <CampoFormulario etiqueta="Propiedad" error={errorDe("propiedadId")}>
-            <Select name="propiedadId" defaultValue="" required>
+            <Select name="propiedadId" defaultValue={propiedadInicial ?? ""} required>
               <option value="" disabled>
                 Elige la propiedad…
               </option>

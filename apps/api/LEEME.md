@@ -48,7 +48,7 @@ Cada pieza edita **solo** sus archivos. Si necesitas cambiar uno común (app.ts,
 | B · acceso | `salud.ts`, `yo.ts`, `index.ts`, `ayuda.ts` | `acceso/`, `permisos.ts`, `errores.ts` | `comun.ts`, `acceso.ts` | `acceso.test.ts`, `permisos.test.ts` |
 | C · propiedades y ficha | `propiedades.ts`, `documentos.ts`, `vencimientos.ts` | `dominio/ficha/` | `propiedades.ts` | `propiedades.test.ts` |
 | D · servicios, tareas, bitácora, pedidos | `servicios.ts`, `tareas.ts`, `notas.ts`, `pedidos.ts`, `inicio.ts`, `catalogo.ts` | `dominio/trabajo/`, `integraciones/drive.ts` | `trabajo.ts` | `trabajo.test.ts` |
-| E · obra | `obra.ts`, `maestros.ts` | `dominio/obra/`, `integraciones/odoo.ts` | `obra.ts` | `obra.test.ts` |
+| E · obra | `obra.ts`, `maestros.ts`, `orden.ts` | `dominio/obra/`, `integraciones/odoo.ts` | `obra.ts`, `orden.ts` | `obra.test.ts`, `obra-orden.test.ts`, `orden.test.ts` |
 | F · corretaje | `venta.ts` | `dominio/venta/` | `venta.ts` | `venta.test.ts` |
 | G · cartera del dueño | `cartera.ts`, `administracion.ts` | `dominio/cartera/` | `cartera.ts` | `cartera.test.ts` |
 | H · configuración, llaves, resultados | `config.ts`, `llaves.ts`, `resultados.ts` | `dominio/resultados/` | `config.ts` | `config.test.ts` |

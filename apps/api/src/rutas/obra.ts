@@ -1,5 +1,6 @@
-// Rutas de la obra: la orden de Odoo, las partidas (avance y recepción), los presupuestos de
-// maestros, las facturas asignadas y el cierre (ADR 0014 y 0015).
+// Rutas de la obra: las partidas (avance y recepción), los presupuestos de maestros, las facturas
+// asignadas y el cierre (ADR 0014 y 0015). La orden de Odoo, que sirve a todo servicio y no solo a
+// la obra, tiene sus rutas en orden.ts (ADR 0018).
 //
 // La obra es la carpeta de una reparación en una constructora: adentro va el contrato con el dueño
 // (la orden), cada presupuesto de maestro, las facturas que llegan y la hoja de recepción donde se
@@ -25,9 +26,6 @@ import {
   FechasRespuesta,
   Id,
   ObraRespuesta,
-  OrdenActualizada,
-  OrdenPedido,
-  OrdenRespuesta,
   PartidaCambio,
   PresupuestoPedido,
   PresupuestoRespuesta,
@@ -39,7 +37,6 @@ import { cerrarObra } from "../dominio/obra/cierre";
 import { cargarDatosDeObra } from "../dominio/obra/datos";
 import { anotarFacturaManual, asignarFactura, quitarFactura } from "../dominio/obra/facturas";
 import { aFechaCivil } from "../dominio/obra/formulario";
-import { actualizarOrden, revisarOEnlazarOrden } from "../dominio/obra/orden-enlace";
 import { avanceDeRecinto, cambiarPartida } from "../dominio/obra/partidas";
 import { exigirAbierto, servicioParaEscribir } from "../dominio/obra/permisos-obra";
 import { aprobarPresupuesto, cargarPresupuesto, pdfDePresupuesto, rechazarPresupuesto } from "../dominio/obra/presupuestos";
@@ -68,7 +65,7 @@ obra.openapi(
     tags: ["Obra"],
     summary: "El panel de la obra",
     description:
-      "Todo lo de la obra de un servicio en una llamada. Para el equipo (`vista: \"equipo\"`): la orden de Odoo, las partidas con avance y recepción, los presupuestos de maestros, las facturas asignadas y las cuentas (aprobado, adicionales, facturado y pagado, saldo, avance ponderado, plan contra real y margen). Para un dueño o la llave de un cliente (`vista: \"dueno\"`): solo la orden (lo que se le cobra), el avance y la recepción de cada partida; nunca costos, maestros, presupuestos, facturas ni márgenes.",
+      "Todo lo de la obra de un servicio en una llamada. Para el equipo (`vista: \"equipo\"`): la orden de Odoo, las partidas con avance y recepción, los presupuestos de maestros, las facturas asignadas y las cuentas (aprobado, adicionales, facturado y pagado, saldo, avance ponderado, plan contra real y margen). Para un dueño o la llave de un cliente (`vista: \"dueno\"`): solo la orden (lo que se le cobra), el avance y la recepción de cada partida; nunca costos, maestros, presupuestos, facturas ni márgenes. Si la orden está en borrador o cancelada, el dueño la ve como si no hubiera orden: sin ella ni sus partidas (ADR 0018).",
     request: { params: paramsServicio },
     responses: { 200: json(ObraRespuesta, "El panel de la obra."), ...errores(401, 404, 502) },
   }),
@@ -92,48 +89,6 @@ obra.openapi(
     }
     const datos = await cargarDatosDeObra(c.get("dep").odoo, servicio);
     return c.json(obraParaEquipo(datos), 200);
-  },
-);
-
-// ---------------------------------------------------------------------------
-// La orden de Odoo
-// ---------------------------------------------------------------------------
-
-obra.openapi(
-  createRoute({
-    method: "post",
-    path: "/servicios/{id}/orden",
-    tags: ["Obra"],
-    summary: "Revisar o enlazar la orden de Odoo",
-    description:
-      "Trae la orden de venta de Odoo (por su número, «S00047») a este servicio, en dos pasos. Con `confirmar: false` solo la lee y dice qué se enlazaría, sugiriendo si la unidad es esta propiedad según la cuenta analítica de la orden (`veredicto`): no guarda nada. Con `confirmar: true`, cuando el equipo ya confirmó que es de esta unidad, guarda la orden y crea sus partidas. Una orden se enlaza a un solo servicio. Odoo solo se lee.",
-    request: { params: paramsServicio, body: cuerpo(OrdenPedido) },
-    responses: { 200: json(OrdenRespuesta, "La revisión, o la orden ya enlazada."), ...errores(400, 401, 403, 404, 409, 502) },
-  }),
-  async (c) => {
-    const quien = c.get("quien");
-    const { id } = c.req.valid("param");
-    const { numero, confirmar } = c.req.valid("json");
-    const { persona, servicio } = await servicioParaEscribir(quien, id);
-    return c.json(await revisarOEnlazarOrden(c.get("dep").odoo, servicio, persona.usuario.id, numero, confirmar), 200);
-  },
-);
-
-obra.openapi(
-  createRoute({
-    method: "post",
-    path: "/servicios/{id}/orden/actualizar",
-    tags: ["Obra"],
-    summary: "Volver a traer la orden de Odoo",
-    description:
-      "Pone al día las partidas con lo que Odoo cambió: las nuevas se agregan, las cambiadas se actualizan y las que Odoo ya no trae se marcan «quitadas en Odoo» (nunca se borran). El avance, la recepción y el maestro de cada partida no se tocan.",
-    request: { params: paramsServicio },
-    responses: { 200: json(OrdenActualizada, "Lo que cambió."), ...errores(401, 403, 404, 409, 502) },
-  }),
-  async (c) => {
-    const { id } = c.req.valid("param");
-    const { servicio } = await servicioParaEscribir(c.get("quien"), id);
-    return c.json(await actualizarOrden(c.get("dep").odoo, servicio), 200);
   },
 );
 

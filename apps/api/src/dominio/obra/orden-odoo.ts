@@ -11,7 +11,61 @@
 //
 // Va aparte de las acciones para poder probarla con la S00047 sin tocar la base.
 
-import type { OrdenOdoo } from "../../integraciones/odoo";
+import type { EstadoOrden, FacturacionOrden } from "@proges/contrato";
+import type { CuentaAnaliticaOdoo, OrdenOdoo } from "../../integraciones/odoo";
+
+// ----------------------------------------------------------------------------
+// En qué está la orden (ADR 0018)
+// ----------------------------------------------------------------------------
+
+// El `state` de Odoo, en las palabras del portal. Un presupuesto y una orden son el mismo papel:
+// borrador → enviado → confirmado. «done» es una orden confirmada y bloqueada en Odoo: para el
+// portal sigue siendo confirmada. Un estado que no se conoce no se adivina: se avisa cuál vino.
+export function estadoDeOrden(state: string): EstadoOrden {
+  switch (state) {
+    case "draft":
+      return "PRESUPUESTO";
+    case "sent":
+      return "ENVIADO";
+    case "sale":
+    case "done":
+      return "CONFIRMADA";
+    case "cancel":
+      return "CANCELADA";
+    default:
+      throw new Error(`Odoo entregó la orden con un estado que el portal no conoce: «${state}».`);
+  }
+}
+
+// El `invoice_status` de Odoo. «upselling» quiere decir que se facturó todo lo pedido y Odoo ve
+// algo más por vender: para el portal, facturada entera.
+export function facturacionDeOrden(invoiceStatus: string): FacturacionOrden {
+  switch (invoiceStatus) {
+    case "no":
+      return "NADA";
+    case "to invoice":
+      return "POR_FACTURAR";
+    case "invoiced":
+    case "upselling":
+      return "FACTURADA";
+    default:
+      throw new Error(`Odoo entregó la orden con una facturación que el portal no conoce: «${invoiceStatus}».`);
+  }
+}
+
+// El dueño solo ve un presupuesto que ya se le envió o una orden confirmada (ADR 0018 §4): un
+// borrador todavía no es una oferta y uno cancelado no le sirve. Devuelve el estado que puede ver,
+// o null si para él la orden no existe.
+export function estadoParaDueno(estado: EstadoOrden): "ENVIADO" | "CONFIRMADA" | null {
+  return estado === "ENVIADO" || estado === "CONFIRMADA" ? estado : null;
+}
+
+// Una orden cuenta como plata cobrada (en la ficha de la propiedad y en Resultados) solo cuando el
+// dueño la aprobó. Un presupuesto, enviado o no, todavía no es una venta, y uno cancelado nunca lo
+// fue. Recibe la orden tal como se leyó y la devuelve, o null si no cuenta.
+export function ordenQueCuenta<T extends { estado: EstadoOrden }>(orden: T | null): T | null {
+  return orden && orden.estado === "CONFIRMADA" ? orden : null;
+}
 
 // ----------------------------------------------------------------------------
 // Qué crear, qué actualizar y qué marcar quitada
@@ -157,25 +211,48 @@ export type PropiedadParaCuenta = {
 
 export type VeredictoCuenta = {
   // calza: es la propiedad del proyecto · otra: es de otra propiedad del mismo cliente ·
-  // ninguna: no calza con ninguna · sin-cuenta: la orden no trae cuenta analítica.
+  // ninguna: no calza con ninguna · sin-cuenta: la orden no trae cuenta analítica (con código).
   tipo: "calza" | "otra" | "ninguna" | "sin-cuenta";
   mensaje: string;
   // Otras propiedades del cliente con la misma cuenta (una cuenta puede cubrir dos deptos).
   otras: { id: string; direccion: string }[];
 };
 
-const limpiar = (t: string | null) => (t ?? "").trim().toUpperCase();
+// La cuenta y el ROL se comparan sin espacios a los lados y en mayúsculas: « 4390-15» y
+// «4390-15» son la misma cuenta.
+export const limpiarCuenta = (t: string | null) => (t ?? "").trim().toUpperCase();
 
-// La cuenta de Odoo guarda el rol de la propiedad como código («4390-15»): se compara con el
-// código analítico guardado en la propiedad y con su ROL. En cualquiera de los dos casos el
-// equipo igual confirma: la cuenta sola no basta (decisión de la v6).
+// Los códigos de las cuentas que sirven para comparar (una cuenta sin código no dice nada).
+export function codigosDeCuentas(cuentas: CuentaAnaliticaOdoo[]): string[] {
+  return cuentas.map((c) => c.codigo?.trim() ?? "").filter((c) => c !== "");
+}
+
+// ¿La propiedad es la de alguna de esas cuentas? Se compara con el código analítico guardado en
+// la propiedad y con su ROL.
+export function calzaConAlguna(codigos: string[], p: Pick<PropiedadParaCuenta, "rolSII" | "odooCuentaAnalitica">): boolean {
+  const limpios = codigos.map(limpiarCuenta);
+  const cuenta = limpiarCuenta(p.odooCuentaAnalitica);
+  const rol = limpiarCuenta(p.rolSII);
+  return limpios.some((c) => c !== "" && (c === cuenta || c === rol));
+}
+
+// «La cuenta 4390-15» o «Las cuentas 4390-15 y 4390-16», para armar los mensajes (el verbo se
+// conjuga en cada mensaje: «calza» o «calzan»).
+function laCuenta(codigos: string[]): string {
+  return codigos.length === 1 ? `La cuenta ${codigos[0]}` : `Las cuentas ${codigos.join(" y ")}`;
+}
+
+// La cuenta de Odoo guarda el rol de la propiedad como código («4390-15»). Una orden trae las
+// cuentas de sus líneas (casi siempre una; varias si cubre varias unidades): si alguna calza con
+// la propiedad del servicio, «calza». En cualquier caso el equipo igual confirma: la cuenta sola
+// no basta (decisión de la v6).
 export function compararCuenta(
-  cuenta: OrdenOdoo["cuentaAnalitica"],
+  cuentas: CuentaAnaliticaOdoo[],
   propiedadDelProyecto: PropiedadParaCuenta,
   propiedadesDelCliente: PropiedadParaCuenta[],
 ): VeredictoCuenta {
-  const codigo = limpiar(cuenta?.codigo ?? null);
-  if (!cuenta || !codigo) {
+  const codigos = codigosDeCuentas(cuentas);
+  if (codigos.length === 0) {
     return {
       tipo: "sin-cuenta",
       mensaje: "La orden no trae cuenta analítica en Odoo: no hay cómo comprobar que sea de esta propiedad.",
@@ -183,31 +260,33 @@ export function compararCuenta(
     };
   }
 
-  const calzaCon = (p: PropiedadParaCuenta) => limpiar(p.odooCuentaAnalitica) === codigo || limpiar(p.rolSII) === codigo;
   const otras = propiedadesDelCliente
-    .filter((p) => p.id !== propiedadDelProyecto.id && calzaCon(p))
+    .filter((p) => p.id !== propiedadDelProyecto.id && calzaConAlguna(codigos, p))
     .map((p) => ({ id: p.id, direccion: p.direccion }));
 
-  if (calzaCon(propiedadDelProyecto)) {
+  const propias = codigos.filter((c) => calzaConAlguna([c], propiedadDelProyecto));
+  if (propias.length > 0) {
+    const resto = codigos.filter((c) => !propias.includes(c));
+    const tambien = resto.length > 0 ? ` La orden también trae ${resto.join(" y ")}: puede cubrir otras unidades.` : "";
     return {
       tipo: "calza",
       mensaje:
         otras.length > 0
-          ? `La cuenta ${cuenta.codigo} calza con esta propiedad, pero también con ${nombres(otras)}: confirma que la orden es de esta unidad.`
-          : `La cuenta ${cuenta.codigo} calza con esta propiedad.`,
+          ? `${laCuenta(propias)} ${propias.length === 1 ? "calza" : "calzan"} con esta propiedad, pero también con ${nombres(otras)}: confirma que la orden es de esta unidad.${tambien}`
+          : `${laCuenta(propias)} ${propias.length === 1 ? "calza" : "calzan"} con esta propiedad.${tambien}`,
       otras,
     };
   }
   if (otras.length > 0) {
     return {
       tipo: "otra",
-      mensaje: `La cuenta ${cuenta.codigo} es de ${nombres(otras)}, no de esta propiedad. Confirma solo si la orden es de esta unidad.`,
+      mensaje: `${laCuenta(codigos)} de la orden ${codigos.length === 1 ? "es" : "son"} de ${nombres(otras)}, no de esta propiedad. Confirma solo si la orden es de esta unidad.`,
       otras,
     };
   }
   return {
     tipo: "ninguna",
-    mensaje: `La cuenta ${cuenta.codigo} no calza con ninguna propiedad de este cliente. Confirma solo si la orden es de esta unidad.`,
+    mensaje: `${laCuenta(codigos)} de la orden no ${codigos.length === 1 ? "calza" : "calzan"} con ninguna propiedad de este cliente. Confirma solo si la orden es de esta unidad.`,
     otras: [],
   };
 }

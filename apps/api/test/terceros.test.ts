@@ -68,7 +68,7 @@ before(async () => {
   });
   obraA = obra.id;
   const orden = await db.ordenDueno.create({
-    data: { organizationId: e.ids.clienteA, servicioEnCursoId: obra.id, numero: "S99998", odooOrderId: 99998, total: "1000000", moneda: "CLP" },
+    data: { organizationId: e.ids.clienteA, servicioEnCursoId: obra.id, numero: "S99998", odooOrderId: 99998, total: "1000000", moneda: "CLP", estado: "CONFIRMADA" },
   });
   await db.presupuestoMaestro.create({
     data: {

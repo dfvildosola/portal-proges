@@ -1,7 +1,8 @@
 // Repartir: la mesa de la jefatura para decidir quién hace qué. De arriba abajo: los pedidos de
-// clientes por revisar, los servicios sin responsable y el tablero de tareas de la semana por
+// clientes por revisar, los presupuestos de Odoo sin servicio, los servicios sin responsable y el tablero de tareas de la semana por
 // persona. Todo se pide a la vez y cada bloque se guarda con su propia acción.
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import type {
   Catalogo,
   EquipoRespuesta,
@@ -18,6 +19,7 @@ import { fechaDelDia, hoyChile } from "@/lib/formato";
 import { DialogoAbrirServicio } from "./dialogo-abrir-servicio";
 import { DialogoNuevaTarea } from "./dialogo-nueva-tarea";
 import { PedidosPorRevisar } from "./pedidos-por-revisar";
+import { PresupuestosSinServicio } from "./presupuestos-sin-servicio";
 import { ServiciosSinResponsable } from "./servicios-sin-responsable";
 import { TableroDeTareas } from "./tablero-de-tareas";
 
@@ -55,6 +57,16 @@ export default async function Pagina() {
       </EncabezadoDePagina>
 
       <PedidosPorRevisar pedidos={pedidosDelEquipo} catalogo={catalogo.items} personas={personas} />
+      {/* Lee Odoo: va en su propio Suspense para que un Odoo lento no frene el resto de la página. */}
+      <Suspense
+        fallback={
+          <Seccion titulo="Presupuestos de Odoo sin servicio">
+            <p className="text-sm text-soft">Cargando…</p>
+          </Seccion>
+        }
+      >
+        <PresupuestosSinServicio propiedades={propiedades.items} catalogo={catalogo.items} personas={personas} />
+      </Suspense>
       <ServiciosSinResponsable servicios={sinResponsable} personas={personas} />
 
       <Seccion titulo="Tareas de la semana por persona">

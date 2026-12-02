@@ -60,6 +60,7 @@ export type Falsos = { odoo?: Partial<Odoo>; drive?: Partial<Drive> };
 function dependenciasDePrueba(falsos: Falsos) {
   const odoo: Odoo = {
     leerOrden: async () => noDisponible("odoo.leerOrden"),
+    ordenesVivas: async () => noDisponible("odoo.ordenesVivas"),
     buscarProveedores: async () => noDisponible("odoo.buscarProveedores"),
     leerProveedor: async () => noDisponible("odoo.leerProveedor"),
     facturasDeProveedor: async () => noDisponible("odoo.facturasDeProveedor"),
