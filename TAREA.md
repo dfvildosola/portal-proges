@@ -129,7 +129,7 @@ No aplica: no hay permisos nuevos. Todo es del equipo, con los permisos de hoy. 
 
 ## 8. Piezas y orden
 
-Tres olas: A; después B y C a la vez; después D. Cada pieza verifica solo su parte del repo (B y C corren juntas), y el coordinador corre `npm run verificar` completo después de cada ola. El ADR y los documentos los escribe el coordinador durante la ola 1.
+Tres olas: A; después B y C a la vez; después D. Cada pieza verifica solo su parte del repo (B y C corren juntas), y el coordinador corre `npm run verificar` completo cuando termina el workflow. El ADR y los documentos los escribe el coordinador durante la ola 1.
 
 - **A. API: el tablero del proceso** (Sonnet).
   - Archivos:
