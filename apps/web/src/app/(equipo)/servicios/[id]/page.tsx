@@ -45,7 +45,7 @@ export default async function Pagina({
   searchParams: Promise<{ orden?: string | string[] }>;
 }) {
   const { id } = await params;
-  // `?orden=S00086` llega desde Repartir: deja el número ya escrito en el formulario de la orden.
+  // `?orden=S00086` llega desde «Entró» del tablero: deja el número ya escrito en el formulario de la orden.
   const { orden } = await searchParams;
   const numeroInicial = (Array.isArray(orden) ? orden[0] : orden)?.trim() || undefined;
   const rutaId = encodeURIComponent(id);
@@ -107,7 +107,13 @@ export default async function Pagina({
           {/* En una obra la orden vive dentro del panel de la obra; en los demás servicios, aquí. */}
           {!esObra && (
             <Suspense fallback={<CargandoPanel />}>
-              <PresupuestoOdoo servicioId={ficha.id} editable={editable} numeroInicial={numeroInicial} />
+              <PresupuestoOdoo
+                servicioId={ficha.id}
+                editable={editable}
+                numeroInicial={numeroInicial}
+                personas={personas}
+                responsableId={ficha.responsable?.id ?? null}
+              />
             </Suspense>
           )}
           <HistorialDeEspera cambios={ficha.historialEspera} />

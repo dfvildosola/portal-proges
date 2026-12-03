@@ -30,7 +30,7 @@ export async function PanelObra({
 }: {
   servicioId: string;
   modo: "equipo" | "dueno";
-  /** El número de orden que viene de Repartir (`?orden=S00086`): llega ya escrito en el formulario de la orden. */
+  /** El número de orden que viene de «Entró» del tablero (`?orden=S00086`): llega ya escrito en el formulario de la orden. */
   numeroInicial?: string;
 }) {
   const ruta = `/v1/servicios/${encodeURIComponent(servicioId)}/obra`;

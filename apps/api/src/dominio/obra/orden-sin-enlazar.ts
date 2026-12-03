@@ -1,12 +1,14 @@
-// Los presupuestos y órdenes de Odoo que siguen vivos y no tienen servicio: la bandeja de Repartir
-// (GET /v1/odoo/ordenes-sin-enlazar; ADR 0018 §7). Solo la ve el equipo.
+// Los presupuestos y órdenes de Odoo que siguen vivos y no tienen servicio: la columna «Entró» del
+// tablero (GET /v1/odoo/ordenes-sin-enlazar; ADR 0018 §7 y 0019). Solo la ve el equipo. Entran los
+// presupuestos ENVIADOS y las órdenes CONFIRMADAS; los borradores no: todavía no se le ofrecieron
+// al cliente.
 //
 // Piensa en una bandeja de papeles sueltos: cada presupuesto que se hizo en Odoo y todavía no se
 // colgó de ningún servicio. Al lado de cada uno, el portal sugiere de qué propiedad parece ser,
 // por su cuenta analítica, y qué servicios abiertos tiene esa propiedad. El equipo siempre
 // confirma: desde ahí se va a Revisar y Enlazar, como desde la ficha.
 //
-// Si Odoo no responde, Repartir no se cae: la bandeja viene vacía y con el mensaje del error, y
+// Si Odoo no responde, el tablero no se cae: la bandeja viene vacía y con el mensaje del error, y
 // el resto de la pantalla sigue funcionando. Si solo una orden trae algo raro (una moneda que no
 // es CLP ni UF), se salta esa y se avisa cuál: las demás se muestran.
 import { db } from "@proges/db";
@@ -90,7 +92,8 @@ async function leerVivas(odoo: Odoo): Promise<Lectura> {
 export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contrato.OrdenesSinEnlazar> {
   const lectura = await leerVivas(odoo);
   if (lectura.caido) return { items: [], odooError: lectura.mensaje };
-  const { vivas, aviso } = lectura;
+  const { aviso } = lectura;
+  const vivas = lectura.vivas.filter((o) => o.estado === "ENVIADO" || o.estado === "CONFIRMADA");
 
   // Las que ya cuelgan de un servicio, en cualquier espacio: una orden se enlaza una sola vez.
   const enlazadas = new Set(

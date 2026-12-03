@@ -1,35 +1,33 @@
 "use client";
-// Los botones de una tarjeta del tablero: mover el servicio de columna sin abrir su ficha. Las
-// columnas no se arrastran: salen del estado del servicio, así que cada botón cambia ese estado y
-// la tarjeta cambia de columna sola cuando la acción revalida /servicios.
-//   Nuevo        pedido del dueño: un enlace a Repartir (ahí se acepta o se rechaza); si no, elegir
-//                quién lo lleva y/o «Confirmar», según lo que falte.
-//   Nos toca     «Esperamos a…», con la misma ventana de la ficha.
-//   Esperando    «Ya respondió», con una pregunta antes: sacar la espera borra desde cuándo se
-//                esperaba (si se vuelve a poner, la cuenta parte de cero), y en el celular un
-//                toque sin querer al bajar por la lista es fácil.
-//   Por entregar nada: cerrar pide un motivo y se hace en la ficha.
+// El botón principal de una tarjeta del tablero. Las columnas no se arrastran: salen del estado del
+// servicio, así que cada acción cambia ese estado y la tarjeta cambia de columna sola cuando la
+// acción revalida /servicios. Una acción por tarjeta, a un toque y sin preguntas de «¿seguro?»:
+//   Entró           «Aceptar» y «Rechazar» el pedido del dueño, ahí mismo.
+//   Sin responsable un selector «¿Quién lo lleva?» que guarda al elegir (elegir ya lo confirma).
+//   Sin próxima tarea «Nueva tarea»: qué, quién (por defecto el responsable) y para cuándo.
+//   En marcha       «Esperamos a…», discreto: lo principal es la tarea que se muestra.
+//   Esperando       «Ya respondió»: deja de esperar, con un toque.
+//   Para cerrar     «Cerrar»: lleva a la ficha, donde se pide el motivo.
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import { useState, useTransition } from "react";
-import type { Esperando, ServicioTableroItem } from "@proges/contrato";
+import type { CatalogoServicio, EquipoPersona, ServicioTableroItem } from "@proges/contrato";
 import { ErrorDeFormulario } from "@/componentes/comunes/error-de-formulario";
+import { AccionesDePedido } from "@/componentes/tablero/pedido-por-revisar";
+import { FormularioDeTarea } from "@/componentes/tareas/formulario-de-tarea";
 import { Boton, estiloBoton } from "@/componentes/ui/boton";
-import { aQuienSeEspera } from "@/lib/etiquetas";
+import { Dialogo, DialogoContenido, DialogoDisparador, DialogoTitulo } from "@/componentes/ui/dialogo";
 import { yaNoEsperamos } from "@/app/(equipo)/servicios/[id]/acciones";
 import { CambiarEspera } from "./cambiar-espera";
 import { CambiarResponsable } from "./cambiar-responsable";
-import { ConfirmarServicio } from "./confirmar-servicio";
-import type { Persona } from "./tipos";
 import type { ColumnaDelTablero } from "./tarjeta-de-servicio";
 
-// «Ya respondió»: el primer toque pregunta («¿Ya respondió la notaría?») y el «Sí» deja de esperar.
-// Si la API lo rechaza, el mensaje queda debajo.
-function YaRespondio({ servicioId, esperando }: { servicioId: string; esperando: Esperando }) {
-  const [preguntando, setPreguntando] = useState(false);
+// «Ya respondió»: un toque y deja de esperar. Si la API lo rechaza, el mensaje queda debajo.
+function YaRespondio({ servicioId }: { servicioId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pendiente, empezar] = useTransition();
 
-  function alConfirmar() {
+  function alTocar() {
     setError(null);
     empezar(async () => {
       const resultado = await yaNoEsperamos(servicioId);
@@ -37,74 +35,85 @@ function YaRespondio({ servicioId, esperando }: { servicioId: string; esperando:
     });
   }
 
-  if (!preguntando) {
-    return (
-      <Boton variante="contorno" tamano="compacto" onClick={() => setPreguntando(true)}>
-        Ya respondió
-      </Boton>
-    );
-  }
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-semibold">¿Ya respondió {aQuienSeEspera(esperando)}?</span>
-      <div className="flex flex-wrap gap-2">
-        <Boton tamano="compacto" onClick={alConfirmar} disabled={pendiente}>
-          {pendiente ? "Guardando…" : "Sí, ya respondió"}
-        </Boton>
-        <Boton variante="fantasma" tamano="compacto" onClick={() => setPreguntando(false)} disabled={pendiente}>
-          No
-        </Boton>
-      </div>
+    <div className="flex flex-col gap-1">
+      <Boton tamano="compacto" onClick={alTocar} disabled={pendiente}>
+        {pendiente ? "Guardando…" : "Ya respondió"}
+      </Boton>
       <ErrorDeFormulario mensaje={error} />
     </div>
   );
 }
 
-type Datos = { servicio: ServicioTableroItem; columna: ColumnaDelTablero; personas: Persona[] };
+// «Nueva tarea»: el formulario de tareas de siempre, con el responsable del servicio ya elegido.
+function NuevaTareaDelServicio({ servicio, personas }: { servicio: ServicioTableroItem; personas: EquipoPersona[] }) {
+  const [abierto, setAbierto] = useState(false);
+  return (
+    <Dialogo open={abierto} onOpenChange={setAbierto}>
+      <DialogoDisparador render={<Boton tamano="compacto" />}>
+        <Plus aria-hidden /> Nueva tarea
+      </DialogoDisparador>
+      <DialogoContenido>
+        <DialogoTitulo>Nueva tarea</DialogoTitulo>
+        <p className="text-sm text-soft">
+          {servicio.nombre} · {servicio.propiedad.direccion}
+        </p>
+        <FormularioDeTarea
+          servicioId={servicio.id}
+          personas={personas}
+          responsablePorDefecto={servicio.responsable?.id ?? ""}
+          alExito={() => setAbierto(false)}
+        />
+      </DialogoContenido>
+    </Dialogo>
+  );
+}
 
-// Qué botones van según la columna; null si no hay ninguno (así no se dibuja una fila vacía).
-function accionesSegunColumna({ servicio, columna, personas }: Datos): React.ReactNode {
-  if (columna === "nuevo") {
-    // Un pedido del dueño no se reparte ni se confirma aquí: primero se acepta o se rechaza.
-    if (servicio.porRevisar) {
+type Datos = {
+  servicio: ServicioTableroItem;
+  columna: ColumnaDelTablero;
+  personas: EquipoPersona[];
+  catalogo: CatalogoServicio[];
+};
+
+// Qué va según la columna; null si no hay nada (así no se dibuja una fila vacía).
+function accionesSegunColumna({ servicio, columna, personas, catalogo }: Datos): React.ReactNode {
+  switch (columna) {
+    case "entro":
+      return servicio.pedido ? <AccionesDePedido pedido={servicio.pedido} catalogo={catalogo} personas={personas} /> : null;
+    case "sinResponsable":
       return (
-        <Link href="/repartir" className={estiloBoton({ variante: "contorno", tamano: "compacto" })}>
-          Revisar en Repartir
+        <CambiarResponsable
+          servicioId={servicio.id}
+          responsableId={null}
+          personas={personas}
+          deshabilitado={false}
+          compacto
+          vacio="¿Quién lo lleva?"
+          etiqueta="¿Quién lleva este servicio?"
+          className="min-w-0 flex-1"
+        />
+      );
+    case "sinProximaTarea":
+      return <NuevaTareaDelServicio servicio={servicio} personas={personas} />;
+    case "enMarcha":
+      return <CambiarEspera servicioId={servicio.id} esperando={servicio.esperando} variante="contorno" compacto texto="Esperamos a…" />;
+    case "esperando":
+      return <YaRespondio servicioId={servicio.id} />;
+    case "paraCerrar":
+      return (
+        <Link href={`/servicios/${servicio.id}`} className={estiloBoton({ variante: "principal", tamano: "compacto" })}>
+          Cerrar
         </Link>
       );
-    }
-    const sinResponsable = servicio.responsable === null;
-    if (!sinResponsable && !servicio.porConfirmar) return null;
-    return (
-      <>
-        {sinResponsable && (
-          <CambiarResponsable
-            servicioId={servicio.id}
-            responsableId={null}
-            personas={personas}
-            deshabilitado={false}
-            compacto
-            vacio="¿Quién lo lleva?"
-            etiqueta="¿Quién lleva este servicio?"
-            className="min-w-40 flex-1"
-          />
-        )}
-        {servicio.porConfirmar && <ConfirmarServicio servicioId={servicio.id} compacto />}
-      </>
-    );
   }
-  if (columna === "nosToca") {
-    return <CambiarEspera servicioId={servicio.id} esperando={servicio.esperando} variante="contorno" compacto texto="Esperamos a…" />;
-  }
-  if (columna === "esperando" && servicio.esperando) return <YaRespondio servicioId={servicio.id} esperando={servicio.esperando} />;
-  return null;
 }
 
 // `relative z-10` pone la fila encima del enlace que cubre la tarjeta, para que tocar un botón no
 // abra la ficha. La fila misma deja pasar los clics (`pointer-events-none`) y solo sus controles
 // los toman: así, tocar el espacio libre al lado de un botón sigue abriendo la ficha.
 // `tituloId`: el id del título de la tarjeta. Los controles se agrupan con ese nombre, para que un
-// lector de pantalla diga de qué servicio es cada «Confirmar».
+// lector de pantalla diga de qué servicio es cada botón.
 export function AccionesDeTarjeta({ tituloId, ...props }: Datos & { tituloId: string }) {
   const contenido = accionesSegunColumna(props);
   if (!contenido) return null;

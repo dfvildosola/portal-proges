@@ -1,6 +1,6 @@
 // Rutas de la orden de venta de Odoo de un servicio: mirarla, revisarla y enlazarla, ponerla al
-// día, desenlazar una cancelada y la bandeja de órdenes sin servicio para Repartir (ADR 0012, 0014
-// y 0018).
+// día, desenlazar una cancelada y la bandeja de órdenes sin servicio para la columna «Entró» del
+// tablero (ADR 0012, 0014, 0018 y 0019).
 //
 // En Odoo un presupuesto y una orden son el mismo papel con el mismo folio (S00047): borrador,
 // enviado al dueño, confirmado (o cancelado). Cualquier tipo de servicio puede llevar el suyo, no
@@ -12,7 +12,7 @@
 //    precio por línea) y solo si ya se le envió o está confirmada.
 //  - Enlazar, actualizar y desenlazar: solo el equipo, en el espacio del propio servicio. Una
 //    llave o un dueño reciben 403.
-//  - La bandeja de Repartir: solo el equipo.
+//  - La bandeja de «Entró»: solo el equipo.
 import { createRoute, z } from "@hono/zod-openapi";
 import { db } from "@proges/db";
 import { Id, OrdenActualizada, OrdenDelServicio, OrdenDesenlazada, OrdenesSinEnlazar, OrdenPedido, OrdenRespuesta } from "@proges/contrato";
@@ -128,7 +128,7 @@ orden.openapi(
 );
 
 // ---------------------------------------------------------------------------
-// Repartir: las órdenes vivas sin servicio
+// «Entró» del tablero: los presupuestos enviados y las órdenes confirmadas sin servicio
 // ---------------------------------------------------------------------------
 
 orden.openapi(
@@ -138,7 +138,7 @@ orden.openapi(
     tags: ["Orden de Odoo"],
     summary: "Presupuestos y órdenes de Odoo sin servicio",
     description:
-      "Solo el equipo. Los presupuestos y órdenes de Odoo que siguen vivos (ni cancelados ni facturados enteros) y no están enlazados a ningún servicio, de la más nueva a la más vieja. Cada una trae las propiedades cuya cuenta analítica o ROL calza con alguna de sus cuentas, con sus servicios abiertos: el equipo elige y la enlaza pasando por Revisar. Si Odoo no responde, responde igual (200) con `items` vacío y el mensaje en `odooError`.",
+      "Solo el equipo. Los presupuestos enviados y las órdenes confirmadas de Odoo que siguen vivos (ni facturados enteros) y no están enlazados a ningún servicio (los borradores no entran: ADR 0019), de la más nueva a la más vieja. Cada una trae las propiedades cuya cuenta analítica o ROL calza con alguna de sus cuentas, con sus servicios abiertos: el equipo elige y la enlaza pasando por Revisar. Si Odoo no responde, responde igual (200) con `items` vacío y el mensaje en `odooError`.",
     responses: { 200: json(OrdenesSinEnlazar, "Las órdenes sin servicio."), ...errores(401, 403) },
   }),
   async (c) => {

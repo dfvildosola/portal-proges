@@ -3,7 +3,7 @@
 //
 // Marcar es de un toque y NO recarga la pantalla: la casilla cambia al instante (se da por hecho
 // que va a salir bien) y, si la API la rechaza, vuelve atrás y dice por qué. Otro toque la deshace,
-// por si el dedo se equivocó. La usan Hoy, la ficha del servicio y Repartir.
+// por si el dedo se equivocó. La usan Hoy, la ficha del servicio y Repartir (la semana).
 //
 // Con `tarea.servicio` (la tarea viene de Hoy o de Repartir) muestra la propiedad y el servicio, y
 // toda la fila lleva a la ficha del servicio. Sin eso (dentro de la ficha) solo muestra la tarea.
@@ -72,8 +72,9 @@ export function FilaDeTarea({ tarea, servicioId, mostrarFecha = false, mostrarRe
     <div className="flex flex-col gap-1">
       <div className="flex items-stretch gap-1 rounded-xl border border-line bg-card">
         {tarea.esRevision ? (
-          // «Revisar y repartir» la abre un pedido y se resuelve en Repartir, no con una casilla.
-          <Link href="/repartir" className="flex min-h-14 flex-1 items-center gap-3 px-3 py-2.5">
+          // «Revisar y repartir» la abre un pedido y se resuelve en la columna «Entró» del tablero, no
+          // con una casilla.
+          <Link href="/servicios" className="flex min-h-14 flex-1 items-center gap-3 px-3 py-2.5">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">{cuerpo}</span>
             <Insignia tono="warn">Revisar pedido</Insignia>
           </Link>

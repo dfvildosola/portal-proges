@@ -8,6 +8,7 @@ import type {
   OrdenActualizada,
   OrdenDesenlazada,
   OrdenRespuesta,
+  TareasCreadas,
 } from "@proges/contrato";
 import { archivoDe, casillaDe, ejecutar, textoDe, type ResultadoAccion } from "@/lib/acciones";
 import { llamar } from "@/lib/api";
@@ -71,6 +72,26 @@ export async function actualizarOrden(servicioId: string): Promise<ResultadoConD
   return conDatos(
     () => llamar<OrdenActualizada>("POST", `/v1/servicios/${idEnRuta(servicioId)}/orden/actualizar`),
     fichaDe(servicioId),
+  );
+}
+
+/**
+ * Vuelve tareas las líneas elegidas de la orden (todas o ninguna). Campos: servicioId, partidaIds
+ * (uno por línea marcada), responsableId (vacío = sin responsable) y vence (vacío = sin plazo).
+ * La tarea aparece en Hoy de esa persona y el servicio pasa a «En marcha»: por eso se refrescan
+ * también el tablero, Hoy, Repartir y el Inicio.
+ */
+export async function crearTareasDesdeOrden(_anterior: ResultadoAccion | null, datos: FormData): Promise<ResultadoAccion> {
+  const servicioId = textoDe(datos, "servicioId") ?? "";
+  const partidaIds = datos.getAll("partidaIds").filter((id): id is string => typeof id === "string" && id !== "");
+  const responsableId = textoDe(datos, "responsableId") ?? null;
+  const vence = textoDe(datos, "vence") ?? null;
+  return ejecutar(
+    () =>
+      llamar<TareasCreadas>("POST", `/v1/servicios/${idEnRuta(servicioId)}/tareas/desde-orden`, {
+        cuerpo: { tareas: partidaIds.map((partidaId) => ({ partidaId, responsableId, vence })) },
+      }),
+    { revalidar: [...fichaDe(servicioId), "/servicios", "/hoy", "/repartir", "/inicio"] },
   );
 }
 

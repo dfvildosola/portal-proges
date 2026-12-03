@@ -131,7 +131,7 @@ export function PestanaResumen({ ficha, modo }: { ficha: FichaResumen; modo: Mod
                   <Tarjeta tono="item" className="hover:bg-ink-soft">
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-sm font-bold">{servicio.nombre || ETIQUETA_TIPO_SERVICIO[servicio.tipo]}</span>
-                      {/* «Nuevo» es la misma columna del tablero (solo la ve el equipo). */}
+                      {/* «Nuevo» es estar en «Entró» o «Sin responsable» del tablero (solo lo ve el equipo). */}
                       {servicio.nuevo ? (
                         <Insignia tono="neutro">Nuevo</Insignia>
                       ) : (

@@ -4,14 +4,15 @@
 // estados intermedios. Todo es del equipo: la lectura filtra por espaciosQueLee y cada escritura
 // toma el espacio de la tarea o del servicio donde vive, nunca de la petición.
 import { createRoute, z } from "@hono/zod-openapi";
-import { db } from "@proges/db";
-import { Id, Tarea, TareaCambiar, TareaNueva, TareasConsulta, TareasRespuesta } from "@proges/contrato";
+import { db, Prisma } from "@proges/db";
+import { Id, Tarea, TareaCambiar, TareaNueva, TareasConsulta, TareasCreadas, TareasDesdeOrden, TareasRespuesta } from "@proges/contrato";
 import { nuevoRouter } from "../entorno";
 import { ErrorApi } from "../errores";
 import { espacioParaEscribirEn, espaciosQueLee, exigirEquipo } from "../permisos";
 import { aFechaISO } from "../util/al-contrato";
 import { hoyChile } from "../util/fechas";
 import { equipoActivo, tareasAbiertas } from "../dominio/trabajo/consultas";
+import { tareasDeMisServicios } from "../dominio/trabajo/hoy";
 import { exigirResponsableValido } from "../dominio/trabajo/pedidos";
 import { tareaAContrato } from "../dominio/trabajo/recorte";
 import { seleccionTarea } from "../dominio/trabajo/selecciones";
@@ -33,7 +34,7 @@ tareas.openapi(
     tags: ["Tareas"],
     summary: "Las tareas abiertas, según la vista",
     description:
-      "Solo el equipo. vista=hoy: mis tareas (atrasadas, de hoy y de mañana, con su propiedad y servicio). vista=equipo: la carga de cada persona (abiertas, atrasadas y de esta semana). vista=semana: las tareas de cada persona y las que no tiene nadie, para Repartir. Una tarea de un servicio ya cerrado no cuenta.",
+      "Solo el equipo. vista=hoy: mis tareas (atrasadas, de hoy y de mañana, con su propiedad y servicio) y, en `deMisServicios`, las tareas abiertas de otros (o de nadie) en los servicios que llevo, las atrasadas primero. vista=equipo: la carga de cada persona (abiertas, atrasadas y de esta semana). vista=semana: las tareas de cada persona y las que no tiene nadie, para Repartir. Una tarea de un servicio ya cerrado no cuenta.",
     request: { query: TareasConsulta },
     responses: { 200: json(TareasRespuesta, "Las tareas, agrupadas."), ...errores(400, 401, 403) },
   }),
@@ -45,7 +46,10 @@ tareas.openapi(
     const orgIds = await espaciosQueLee(quien, cliente);
 
     if (vista === "hoy") {
-      const mias = await tareasAbiertas(orgIds, { responsableId: persona.usuario.id });
+      const [mias, deMisServicios] = await Promise.all([
+        tareasAbiertas(orgIds, { responsableId: persona.usuario.id }),
+        tareasDeMisServicios(orgIds, persona.usuario.id),
+      ]);
       const g = clasificarPorDia(mias, hoy);
       return c.json(
         {
@@ -55,6 +59,7 @@ tareas.openapi(
           hoy: g.hoy.map((t) => t.contrato),
           manana: g.manana.map((t) => t.contrato),
           masAdelante: g.masAdelante.length,
+          deMisServicios,
         },
         200,
       );
@@ -132,6 +137,100 @@ tareas.openapi(
 );
 
 // ---------------------------------------------------------------------------
+// Agregar varias a la vez, desde las líneas de la orden
+// ---------------------------------------------------------------------------
+
+const MAX_QUE = 300;
+
+tareas.openapi(
+  createRoute({
+    method: "post",
+    path: "/servicios/{id}/tareas/desde-orden",
+    tags: ["Tareas"],
+    summary: "Volver tareas las líneas de la orden",
+    description:
+      "Solo el equipo. De 1 a 50 líneas de la orden de Odoo del servicio se vuelven tareas, todas o ninguna. El texto de cada tarea es el de su línea («ADMP-500 Gestión de desalojos»). Sin `responsableId` va el responsable del servicio; `null` es sin responsable. Responde 409 si el servicio está cerrado, si es una obra (sus partidas se trabajan con su avance y su recepción) o si una línea ya tiene una tarea abierta (dice cuál); 404 si una línea no es de la orden de este servicio; 400 si una línea ya no está en Odoo o un responsable no es del equipo.",
+    request: { params: ParamId, body: { content: { "application/json": { schema: TareasDesdeOrden } }, required: true } },
+    responses: { 201: json(TareasCreadas, "Las tareas creadas."), ...errores(400, 401, 403, 404, 409) },
+  }),
+  async (c) => {
+    const quien = c.get("quien");
+    const persona = exigirEquipo(quien);
+    const { id } = c.req.valid("param");
+    const { tareas: pedidas } = c.req.valid("json");
+
+    const servicio = await db.servicioEnCurso.findUnique({
+      where: { id },
+      select: { organizationId: true, estado: true, tipo: true, responsableId: true },
+    });
+    const orgId = await espacioParaEscribirEn(quien, servicio?.organizationId);
+    if (!servicio) throw new ErrorApi(404, "No se encontró lo que buscas.");
+    if (servicio.estado !== "ABIERTO") throw new ErrorApi(409, "Este servicio ya está cerrado.");
+    if (servicio.tipo === "OBRA") {
+      throw new ErrorApi(409, "En una obra las partidas se trabajan con su avance y su recepción: no se vuelven tareas.");
+    }
+    const ids = pedidas.map((t) => t.partidaId);
+    if (new Set(ids).size !== ids.length) throw new ErrorApi(400, "Una misma línea viene dos veces.");
+    for (const responsableId of new Set(pedidas.map((t) => t.responsableId))) await exigirResponsableValido(responsableId);
+
+    const creadas = await db.$transaction(async (tx) => {
+      // Primero se bloquean las líneas, como un candado en cada una (igual que al desenlazar la
+      // orden): si dos lotes piden la misma línea a la vez, el segundo espera al primero y recién
+      // entonces ve su tarea abierta, así que no se duplica.
+      await tx.$queryRaw`SELECT id FROM "Partida" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+      const lineas = await tx.partida.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true,
+          organizationId: true,
+          servicioEnCursoId: true,
+          ordenId: true,
+          codigo: true,
+          descripcion: true,
+          quitadaEnOdoo: true,
+          tareas: { where: { hechaEl: null }, take: 1, select: { que: true, responsable: { select: { nombre: true } } } },
+        },
+      });
+      const porId = new Map(lineas.map((l) => [l.id, l]));
+
+      const hechas = [];
+      for (const pedida of pedidas) {
+        const linea = porId.get(pedida.partidaId);
+        if (!linea || linea.servicioEnCursoId !== id || linea.organizationId !== orgId || linea.ordenId === null) {
+          throw new ErrorApi(404, "Una de las líneas no es de la orden de este servicio.");
+        }
+        const que = `${linea.codigo ? `${linea.codigo} ` : ""}${linea.descripcion}`.replace(/\s+/g, " ").trim().slice(0, MAX_QUE);
+        if (linea.quitadaEnOdoo) {
+          throw new ErrorApi(400, `La línea «${que}» ya no está en Odoo: no se vuelve tarea.`);
+        }
+        const abierta = linea.tareas[0];
+        if (abierta) {
+          const deQuien = abierta.responsable ? `de ${abierta.responsable.nombre}` : "sin responsable";
+          throw new ErrorApi(409, `La línea «${que}» ya tiene una tarea abierta (${deQuien}).`);
+        }
+        hechas.push(
+          await tx.tarea.create({
+            data: {
+              organizationId: orgId,
+              servicioEnCursoId: id,
+              partidaId: linea.id,
+              que,
+              // Sin valor, el responsable del servicio; un null explícito es «sin responsable».
+              responsableId: pedida.responsableId === undefined ? servicio.responsableId : pedida.responsableId,
+              vence: pedida.vence ? fechaDesdeISO(pedida.vence) : null,
+              creadaPorId: persona.usuario.id,
+            },
+            select: seleccionTarea,
+          }),
+        );
+      }
+      return hechas;
+    });
+    return c.json({ tareas: creadas.map(tareaAContrato) }, 201);
+  },
+);
+
+// ---------------------------------------------------------------------------
 // Cambiar: editar, marcar hecha o deshacer
 // ---------------------------------------------------------------------------
 
@@ -159,7 +258,7 @@ tareas.openapi(
     const orgId = await espacioParaEscribirEn(quien, previa?.organizationId);
     // La tarea de revisión de un pedido la cierra el pedido, no una persona a mano.
     if (previa?.esRevision) {
-      throw new ErrorApi(409, "Esta tarea se cierra al aceptar o rechazar el pedido en Repartir.");
+      throw new ErrorApi(409, "Esta tarea se cierra al aceptar o rechazar el pedido en la columna «Entró» de Servicios.");
     }
     if (previa?.servicioEnCurso.estado !== "ABIERTO") {
       throw new ErrorApi(409, "Este servicio ya está cerrado: sus tareas no se cambian.");

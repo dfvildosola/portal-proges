@@ -41,7 +41,7 @@ describe("confirmar un servicio de la carga inicial", () => {
     const ok = await e.pedir("equipo", "POST", `/v1/servicios/${s.id}/confirmar`);
     assert.equal(ok.estado, 200, JSON.stringify(ok.cuerpo));
     assert.equal(ok.cuerpo.porConfirmar, false);
-    // Confirmado pero sin responsable: sigue en «Nuevo». Con responsable, ya no.
+    // Confirmado pero sin responsable: sigue en «Sin responsable». Con responsable, ya no.
     assert.equal(ok.cuerpo.nuevo, true);
     const conResponsable = await e.pedir("equipo", "PATCH", `/v1/servicios/${s.id}`, { responsableId: e.ids.equipo });
     assert.equal(conResponsable.estado, 200, JSON.stringify(conResponsable.cuerpo));

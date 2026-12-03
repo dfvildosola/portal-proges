@@ -19,7 +19,7 @@ export function OrdenObra({
   servicioId: string;
   orden: ObraEquipo["orden"];
   editable: boolean;
-  /** El número que viene de Repartir (`?orden=S00086`), para dejarlo ya escrito en el formulario. */
+  /** El número que viene de «Entró» del tablero (`?orden=S00086`), para dejarlo ya escrito en el formulario. */
   numeroInicial?: string;
 }) {
   return (

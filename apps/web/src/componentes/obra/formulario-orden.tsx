@@ -25,7 +25,7 @@ const VEREDICTO: Record<OrdenRevision["veredicto"], { tono: TonoDeInsignia; text
   "sin-cuenta": { tono: "neutro", texto: "La orden no trae cuenta analítica" },
 };
 
-/** `numeroInicial`: el número ya escrito, cuando se llega desde Repartir con `?orden=S00086`. */
+/** `numeroInicial`: el número ya escrito, cuando se llega desde «Entró» del tablero con `?orden=S00086`. */
 export function FormularioOrden({ servicioId, numeroInicial }: { servicioId: string; numeroInicial?: string }) {
   const [numero, setNumero] = useState(numeroInicial ?? "");
   const [revision, setRevision] = useState<OrdenRevision | null>(null);

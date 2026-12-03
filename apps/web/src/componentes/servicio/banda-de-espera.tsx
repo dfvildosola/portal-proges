@@ -1,5 +1,5 @@
 // El aviso de arriba de la ficha: a quién se espera y desde cuándo (o que nos toca a nosotros),
-// con el botón para cambiarlo. Mientras el servicio está en la columna «Nuevo» del tablero (lo
+// con el botón para cambiarlo. Mientras el servicio está en «Entró» o «Sin responsable» del tablero (lo
 // dice la API en `nuevo`, con la misma regla del tablero), el aviso dice eso y qué falta para
 // tomarlo, en vez de «nos toca»: si no, la ficha y el tablero se contradicen. Si falta confirmarlo,
 // trae el botón «Confirmar» como principal (así hay un solo aviso y no dos bandas apiladas).
@@ -19,9 +19,9 @@ function queFalta(s: { porRevisar: boolean; porConfirmar: boolean; sinResponsabl
   if (s.porRevisar) {
     return (
       <>
-        es un pedido del dueño y falta aceptarlo en{" "}
-        <Link href="/repartir" className="underline">
-          Repartir
+        es un pedido del dueño y falta aceptarlo en la columna «Entró» de{" "}
+        <Link href="/servicios" className="underline">
+          Servicios
         </Link>
         .
       </>
@@ -47,7 +47,7 @@ export function BandaDeEspera({
   esperando: Esperando | null;
   puedeCambiar: boolean;
   porConfirmar: boolean;
-  /** Si está en «Nuevo» (lo calcula la API); `porRevisar` y `sinResponsable` solo arman el texto. */
+  /** Si está en «Entró» o «Sin responsable» (lo calcula la API); `porRevisar` y `sinResponsable` solo arman el texto. */
   nuevo: boolean;
   porRevisar: boolean;
   sinResponsable: boolean;

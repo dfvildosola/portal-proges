@@ -232,7 +232,7 @@ describe("lista de propiedades", () => {
     assert.equal(p.esperandoMasAntiguo.dias, 5);
     assert.equal(p.esperandoMasAntiguo.servicioId, servicioObra);
     // La venta no tiene responsable y la inspección es un pedido por revisar: esas dos son «nuevas»,
-    // con la misma regla de la columna «Nuevo» del tablero. La obra ya tiene quién la lleve.
+    // con la misma regla de «Entró» y «Sin responsable» del tablero. La obra ya tiene quién la lleve.
     assert.equal(p.serviciosNuevos, 2);
     assert.ok(p.ultimoHecho.texto.length > 0);
   });

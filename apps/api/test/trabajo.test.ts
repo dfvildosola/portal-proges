@@ -209,10 +209,10 @@ describe("catálogo y servicios", () => {
       (await e.pedir("equipo", "GET", `/v1/servicios?vista=tablero&cliente=${e.ids.clienteA}`)).cuerpo;
     const ids = (lista: { id: string }[]) => lista.map((i) => i.id);
 
-    // Recién abierto y sin tareas: «nos toca» (nunca se trabajó, no está por entregar).
+    // Recién abierto y sin tareas: «sin próxima tarea» (nunca se trabajó, no está para cerrar).
     const antes = await tablero();
-    assert.ok(ids(antes.nosToca).includes(servicioA));
-    assert.ok(!ids(antes.porEntregar).includes(servicioA));
+    assert.ok(ids(antes.sinProximaTarea).includes(servicioA));
+    assert.ok(!ids(antes.paraCerrar).includes(servicioA));
 
     const r = await e.pedir("equipo", "PATCH", `/v1/servicios/${servicioA}`, { esperandoA: "CONSERVADOR" });
     assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
@@ -230,10 +230,10 @@ describe("catálogo y servicios", () => {
 
     const durante = await tablero();
     assert.ok(ids(durante.esperando).includes(servicioA));
-    assert.ok(!ids(durante.porEntregar).includes(servicioA));
+    assert.ok(!ids(durante.paraCerrar).includes(servicioA));
     assert.equal(durante.esperando.find((i: { id: string }) => i.id === servicioA).esperando.a, "CONSERVADOR");
 
-    // Con una tarea pendiente y de vuelta a «nos toca», pasa a «nos toca».
+    // Con una tarea pendiente y de vuelta a «nos toca», pasa a «en marcha».
     const t = await e.pedir("equipo", "POST", `/v1/servicios/${servicioA}/tareas`, { que: "Llamar al conservador" });
     assert.equal(t.estado, 201);
     const vuelve = await e.pedir("equipo", "PATCH", `/v1/servicios/${servicioA}`, { esperandoA: null });
@@ -241,12 +241,12 @@ describe("catálogo y servicios", () => {
     assert.equal(vuelve.cuerpo.historialEspera[0].de, "CONSERVADOR");
     assert.equal(vuelve.cuerpo.historialEspera[0].a, null);
     const despues = await tablero();
-    assert.ok(ids(despues.nosToca).includes(servicioA));
-    // Con la tarea hecha (y sin espera): «por entregar».
+    assert.ok(ids(despues.enMarcha).includes(servicioA));
+    // Con la tarea hecha (y sin espera): «para cerrar».
     const hecha = await e.pedir("equipo", "PATCH", `/v1/tareas/${t.cuerpo.id}`, { hecha: true });
     assert.equal(hecha.estado, 200, JSON.stringify(hecha.cuerpo));
-    const porEntregar = await tablero();
-    assert.ok(ids(porEntregar.porEntregar).includes(servicioA));
+    const paraCerrar = await tablero();
+    assert.ok(ids(paraCerrar.paraCerrar).includes(servicioA));
     await e.pedir("equipo", "DELETE", `/v1/tareas/${t.cuerpo.id}`);
   });
 
@@ -262,61 +262,10 @@ describe("catálogo y servicios", () => {
     await e.pedir("equipo", "PATCH", `/v1/servicios/${servicioA}`, { esperandoA: null });
 
     const suyos = await e.pedir("equipo", "GET", `/v1/servicios?vista=tablero&cliente=${e.ids.clienteA}&responsable=${e.ids.equipo}`);
-    const todos = [...suyos.cuerpo.nosToca, ...suyos.cuerpo.porEntregar, ...suyos.cuerpo.esperando];
+    const todos = [...suyos.cuerpo.sinProximaTarea, ...suyos.cuerpo.enMarcha, ...suyos.cuerpo.paraCerrar, ...suyos.cuerpo.esperando];
     assert.ok(todos.some((i: { id: string }) => i.id === servicioA));
     const sin = await e.pedir("equipo", "GET", `/v1/servicios?vista=tablero&cliente=${e.ids.clienteA}&responsable=sin`);
-    assert.ok(![...sin.cuerpo.nosToca, ...sin.cuerpo.porEntregar].some((i: { id: string }) => i.id === servicioA));
-  });
-
-  test("el tablero manda a «Nuevo» lo por confirmar y lo sin responsable, con el motivo a la vista", async () => {
-    const tablero = async () =>
-      (await e.pedir("equipo", "GET", `/v1/servicios?vista=tablero&cliente=${e.ids.clienteA}`)).cuerpo;
-    const ids = (lista: { id: string }[]) => lista.map((i) => i.id);
-    const base = { organizationId: e.ids.clienteA, propertyId: propiedadA, servicioId: catalogoId, tipo: "EVALUACION" as const };
-    const porConfirmar = await db.servicioEnCurso.create({ data: { ...base, responsableId: e.ids.equipo, porConfirmar: true } });
-    const sinResponsable = await db.servicioEnCurso.create({ data: base });
-
-    const t = await tablero();
-    for (const id of [porConfirmar.id, sinResponsable.id]) assert.ok(ids(t.nuevo).includes(id), id);
-    assert.ok(!ids(t.nosToca).includes(sinResponsable.id));
-    const a = t.nuevo.find((i: { id: string }) => i.id === porConfirmar.id);
-    assert.deepEqual([a.porConfirmar, a.porRevisar, a.responsable.id], [true, false, e.ids.equipo]);
-    const b = t.nuevo.find((i: { id: string }) => i.id === sinResponsable.id);
-    assert.deepEqual([b.responsable, b.proximaTarea], [null, null]);
-    // El servicio de siempre (con responsable y confirmado) sigue fuera de «Nuevo».
-    assert.ok(!ids(t.nuevo).includes(servicioA));
-
-    // El Inicio cuenta lo mismo que la columna, y los nuevos también están «en curso».
-    const inicio = (await e.pedir("equipo", "GET", `/v1/inicio?cliente=${e.ids.clienteA}`)).cuerpo;
-    assert.equal(inicio.cifras.nuevosSinRepartir, t.nuevo.length);
-    assert.ok(inicio.cifras.serviciosEnCurso >= t.nuevo.length - t.nuevo.filter((i: { porRevisar: boolean }) => i.porRevisar).length);
-    // Confirmarlo o repartirlo lo saca de «Nuevo».
-    await e.pedir("equipo", "POST", `/v1/servicios/${porConfirmar.id}/confirmar`);
-    assert.ok(!ids((await tablero()).nuevo).includes(porConfirmar.id));
-  });
-
-  test("el tablero trae la próxima tarea de cada servicio, y si está atrasada", async () => {
-    const buscar = async () => {
-      const t = (await e.pedir("equipo", "GET", `/v1/servicios?vista=tablero&cliente=${e.ids.clienteA}`)).cuerpo;
-      return [...t.nuevo, ...t.nosToca, ...t.esperando, ...t.porEntregar].find((i: { id: string }) => i.id === servicioA);
-    };
-    const nueva = async (que: string, vence: string | null) => {
-      const r = await e.pedir("equipo", "POST", `/v1/servicios/${servicioA}/tareas`, vence ? { que, vence } : { que });
-      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
-      return r.cuerpo.id as string;
-    };
-    const idsCreadas = [await nueva("Sin fecha", null), await nueva("Más adelante", dia(9)), await nueva("Visitar y fotografiar", dia(2))];
-    let item = await buscar();
-    assert.deepEqual(item.proximaTarea, { que: "Visitar y fotografiar", vence: dia(2), atrasada: false });
-    assert.equal(item.tareasPendientes, 3);
-
-    idsCreadas.push(await nueva("Se pasó", dia(-1)));
-    item = await buscar();
-    assert.deepEqual(item.proximaTarea, { que: "Se pasó", vence: dia(-1), atrasada: true });
-    assert.equal(item.tareasPendientes, 4);
-
-    for (const id of idsCreadas) await e.pedir("equipo", "DELETE", `/v1/tareas/${id}`);
-    assert.equal((await buscar()).proximaTarea, null);
+    assert.ok(![...sin.cuerpo.sinProximaTarea, ...sin.cuerpo.enMarcha, ...sin.cuerpo.paraCerrar].some((i: { id: string }) => i.id === servicioA));
   });
 
   test("cerrar: terminado con motivo; una obra no se cierra aquí (409)", async () => {
@@ -604,9 +553,9 @@ describe("pedidos", () => {
     assert.equal(miPedido.servicioId, null);
     assert.equal((await e.pedir("clienteB", "GET", "/v1/pedidos")).cuerpo.items.length, 0);
 
-    // El equipo lo ve en «Nuevo» del tablero, en la bandeja y en el Inicio.
+    // El equipo lo ve en «Entró» del tablero (con su pedido), en la bandeja y en el Inicio.
     const tablero = await e.pedir("equipo", "GET", `/v1/servicios?vista=tablero&cliente=${e.ids.clienteA}`);
-    assert.ok(tablero.cuerpo.nuevo.some((i: { id: string }) => i.id === r.cuerpo.servicioId));
+    assert.ok(tablero.cuerpo.entro.some((i: { id: string }) => i.id === r.cuerpo.servicioId));
     const bandeja = await e.pedir("equipo", "GET", `/v1/pedidos?cliente=${e.ids.clienteA}`);
     const enBandeja = bandeja.cuerpo.items.find((p: { id: string }) => p.id === r.cuerpo.pedidoId);
     assert.equal(enBandeja.pedidoPor.id, e.ids.usuarioA);

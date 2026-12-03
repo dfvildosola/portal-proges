@@ -2,8 +2,17 @@
 
 - **Estado:** plan v1 aprobado por Diego el 2026-12-03, con workflow.
 - **Página:** https://claude.ai/artifact/WrMEjXh8ksT4Qn7rfJTW49 (versión 1)
-- **Piezas:** ⏳ A · ◻️ B · ◻️ C · ◻️ D · ◻️ ADR y docs (coordinador)
-- **Paso siguiente:** correr el workflow (ola 1: A; ola 2: B y C; ola 3: D).
+- **Piezas:** ✅ A · ✅ B · ✅ C · ✅ D (workflow wf_22c4ded8-ccc, ninguna fallada) · ✅ ADR 0019 · ⏳ docs y cierre (coordinador)
+- **Paso siguiente:** `/code-review` de la branch, `docs/api.md` y `PENDIENTES.md`, cierre contra el plan y página en estado de cierre.
+
+**Ajustes del coordinador después del workflow** (ninguno cambia una decisión):
+
+- En el celular las columnas van una debajo de otra (supuesto s5); en el encargo de C había quedado que se deslizaran de lado.
+- En el celular los filtros quedan detrás de «Filtrar».
+- «Entró» no lleva número en el encabezado: cada grupo tiene el suyo («Del dueño · N», «De Odoo · N»). Antes decía 0 con 10 tarjetas abajo.
+- Una orden cancelada no ofrece sus líneas como tareas.
+- Los avisos que mandaban a Repartir a aceptar un pedido (la banda de la ficha, la tarea «Revisar pedido» y el 409 de la API) ahora mandan a «Entró».
+- Los textos del contrato que hablaban de la columna «Nuevo» o de Repartir quedaron al día.
 
 **Respuesta de Diego, tal cual:**
 

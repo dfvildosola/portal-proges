@@ -148,7 +148,7 @@ export async function listarPropiedades(
       tipo: p.tipo,
       estado: p.estado,
       serviciosEnCurso: abiertos.length,
-      // Cuántos están en la columna «Nuevo» del tablero. Es un dato interno del equipo: el dueño no
+      // Cuántos están en «Entró» o «Sin responsable» del tablero. Es un dato interno del equipo: el dueño no
       // ve los por revisar ni los por confirmar, y quién lleva cada servicio no es asunto suyo.
       ...(dueno
         ? {}

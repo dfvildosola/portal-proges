@@ -9,7 +9,7 @@ import { Vacio } from "@/componentes/comunes/vacio";
 import { estiloBoton } from "@/componentes/ui/boton";
 import { GrupoDeTareas } from "@/componentes/tareas/grupo-de-tareas";
 import { pedir, yo } from "@/lib/api";
-import { fechaConDia } from "@/lib/formato";
+import { fechaConDia, hoyChile } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Hoy" };
@@ -22,11 +22,19 @@ export default async function Pagina() {
   // Con vista=hoy la API siempre responde la forma «hoy»; si no, es un error de programación.
   if (respuesta.vista !== "hoy") throw new Error(`Hoy esperaba la vista «hoy» y llegó «${respuesta.vista}».`);
   const { atrasadas, hoy, manana, masAdelante } = respuesta;
+  // De mis servicios: las atrasadas (en rojo) arriba; dentro de cada mitad queda el orden de la API.
+  const hoyDia = hoyChile();
+  const esAtrasada = (t: { vence: string | null }) => t.vence !== null && t.vence < hoyDia;
+  const deMisServicios = [
+    ...respuesta.deMisServicios.filter(esAtrasada),
+    ...respuesta.deMisServicios.filter((t) => !esAtrasada(t)),
+  ];
   const nombre = quien.tipo === "usuario" ? quien.usuario.nombre.split(" ")[0] : "";
   const total = atrasadas.length + hoy.length + manana.length;
 
   return (
-    <div className="flex flex-col gap-5">
+    // En el computador, un ancho legible (una lista a 1280 px de ancho es difícil de seguir); en el celular ocupa todo.
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <EncabezadoDePagina titulo="Hoy" subtitulo={`${fechaConDia(respuesta.fecha)}${nombre ? ` · ${nombre}` : ""}`}>
         {/* En el celular el botón de anotar flota abajo, al alcance del pulgar; aquí es para el computador. */}
         <Link href="/anotar" className={cn(estiloBoton(), "hidden lg:inline-flex")}>
@@ -34,8 +42,10 @@ export default async function Pagina() {
         </Link>
       </EncabezadoDePagina>
 
-      {total === 0 ? (
+      {total === 0 && deMisServicios.length === 0 ? (
         <Vacio texto="No tienes tareas para hoy ni para mañana. Buen momento para anotar lo que viste en terreno." />
+      ) : total === 0 ? (
+        <p className="text-sm text-soft">No tienes tareas propias para hoy ni para mañana.</p>
       ) : (
         <>
           <GrupoDeTareas titulo="Atrasadas" tareas={atrasadas} urgente />
@@ -43,6 +53,14 @@ export default async function Pagina() {
           <GrupoDeTareas titulo="Mañana" tareas={manana} />
         </>
       )}
+
+      <GrupoDeTareas
+        titulo="De mis servicios"
+        tareas={deMisServicios}
+        urgente={deMisServicios.some(esAtrasada)}
+        mostrarResponsable
+        mostrarFecha
+      />
 
       {masAdelante > 0 && (
         <p className="text-center text-xs text-soft">

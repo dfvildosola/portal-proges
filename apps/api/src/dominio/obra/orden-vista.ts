@@ -11,7 +11,7 @@
 // una oferta y uno cancelado no le sirve (ADR 0018 §4).
 import { db } from "@proges/db";
 import type * as contrato from "@proges/contrato";
-import { aFechaHoraISO, aMonto } from "../../util/al-contrato";
+import { aFechaHoraISO, aFechaISO, aMonto } from "../../util/al-contrato";
 import { estadoParaDueno } from "./orden-odoo";
 
 // `servicio` ya pasó por los permisos (legible). Todo se filtra por el servicio Y por su espacio.
@@ -45,6 +45,13 @@ export async function cargarOrdenDelServicio(servicio: { id: string; organizatio
       precioDueno: true,
       moneda: true,
       quitadaEnOdoo: true,
+      // La tarea abierta de la línea (una sola; la más antigua), para el equipo.
+      tareas: {
+        where: { hechaEl: null },
+        orderBy: { createdAt: "asc" },
+        take: 1,
+        select: { id: true, que: true, vence: true, responsable: { select: { id: true, nombre: true } } },
+      },
     },
   });
   return { ...orden, lineas };
@@ -73,6 +80,14 @@ export function ordenParaEquipo(orden: OrdenDelServicioCargada): contrato.OrdenD
         unidad: l.unidad,
         precio: l.precioDueno === null ? null : aMonto(l.precioDueno, l.moneda),
         quitadaEnOdoo: l.quitadaEnOdoo,
+        tarea: l.tareas[0]
+          ? {
+              id: l.tareas[0].id,
+              que: l.tareas[0].que,
+              responsable: l.tareas[0].responsable ? { id: l.tareas[0].responsable.id, nombre: l.tareas[0].responsable.nombre } : null,
+              vence: l.tareas[0].vence ? aFechaISO(l.tareas[0].vence) : null,
+            }
+          : null,
       })),
     },
   };

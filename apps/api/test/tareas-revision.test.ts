@@ -40,7 +40,7 @@ test("la tarea de revisión de un pedido no se edita, ni se marca hecha ni se re
   for (const cambio of [{ hecha: true }, { que: "Otra cosa" }, { hecha: false }]) {
     const r = await e.pedir("equipo", "PATCH", ruta, cambio);
     assert.equal(r.estado, 409, JSON.stringify(cambio));
-    assert.match(r.cuerpo.error.mensaje, /aceptar o rechazar el pedido en Repartir/);
+    assert.match(r.cuerpo.error.mensaje, /aceptar o rechazar el pedido en la columna «Entró»/);
   }
   const intacta = await db.tarea.findUniqueOrThrow({ where: { id: tarea.id } });
   assert.equal(intacta.hechaEl, null);

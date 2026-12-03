@@ -1,6 +1,6 @@
-// «Entró nuevo»: los servicios que falta confirmar o repartir (los mismos de la columna «Nuevo» del
-// tablero y de la cifra «nuevos» de arriba). Con 30 o más a la vez la lista taparía todo el
-// Inicio, así que se muestran los primeros y un enlace lleva al tablero con todos.
+// «Entró nuevo»: lo que entró y lo que nadie lleva (las columnas «Entró» y «Sin responsable» del
+// tablero, que son también la cifra «nuevos» de arriba). Con 30 o más a la vez la lista taparía
+// todo el Inicio, así que se muestran los primeros y un enlace lleva al tablero con todos.
 import Link from "next/link";
 import type { ServicioTableroItem } from "@proges/contrato";
 import { Vacio } from "@/componentes/comunes/vacio";
@@ -20,20 +20,20 @@ export function PanelNuevo({ servicios, total }: { servicios: ServicioTableroIte
         <span>{total}</span>
       </TarjetaTitulo>
       {visibles.length === 0 ? (
-        <Vacio texto="Nada nuevo por confirmar ni repartir." className="py-6" />
+        <Vacio texto="Nada nuevo: todo tiene responsable." className="py-6" />
       ) : (
         visibles.map((s) => {
           const detalle = `${s.propiedad.direccion} · ${s.cliente.nombre} · entró ${haceCuanto(s.abiertoEl)}`;
-          // Un pedido del dueño se acepta en Repartir; los demás se abren en su ficha, donde se
-          // confirman o se les pone responsable.
+          // Un pedido del dueño se acepta o rechaza en el tablero, en la columna «Entró»; los demás
+          // se abren en su ficha, donde se confirman o se les pone responsable.
           return s.porRevisar ? (
             <ItemDelInicio
               key={s.id}
               titulo={s.nombre}
               detalle={detalle}
               derecha={
-                <Link href="/repartir" className={estiloBoton({ variante: "suave", tamano: "chico" })}>
-                  Repartir
+                <Link href="/servicios" className={estiloBoton({ variante: "suave", tamano: "chico" })}>
+                  Aceptar o rechazar
                 </Link>
               }
             />

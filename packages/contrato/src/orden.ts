@@ -10,7 +10,7 @@
 // leer. El portal nunca escribe en Odoo: solo lee.
 import { z } from "zod";
 import { FechaHoraISO, FechaISO, Id, Monto } from "./comun";
-import { ServicioTipo } from "./trabajo";
+import { ServicioTipo, Tarea, TrabajoPersona } from "./trabajo";
 
 // ---------------------------------------------------------------------------
 // Piezas que se repiten
@@ -101,6 +101,15 @@ export type OrdenDesenlazada = z.infer<typeof OrdenDesenlazada>;
 // La orden de un servicio (GET /v1/servicios/{id}/orden)
 // ---------------------------------------------------------------------------
 
+const TareaDeLinea = z
+  .object({
+    id: Id,
+    que: z.string(),
+    responsable: TrabajoPersona.nullable().meta({ description: "Quién la hace; null si no la lleva nadie." }),
+    vence: FechaISO.nullable(),
+  })
+  .meta({ id: "TareaDeLinea", description: "La tarea abierta de una línea de la orden." });
+
 const LineaOrdenEquipo = z
   .object({
     id: Id,
@@ -111,6 +120,9 @@ const LineaOrdenEquipo = z
     unidad: z.string().nullable(),
     precio: Monto.nullable().meta({ description: "Lo que se le cobra al dueño por la línea entera (sin impuesto)." }),
     quitadaEnOdoo: z.boolean().meta({ description: "Odoo ya no trae esta línea." }),
+    tarea: TareaDeLinea.nullable().meta({
+      description: "La tarea abierta de esta línea, si la hay. Una línea con tarea abierta no se ofrece de nuevo como tarea.",
+    }),
   })
   .meta({ id: "LineaOrdenEquipo" });
 
@@ -165,7 +177,39 @@ export const OrdenDelServicio = z
 export type OrdenDelServicio = z.infer<typeof OrdenDelServicio>;
 
 // ---------------------------------------------------------------------------
-// Las órdenes vivas sin servicio (GET /v1/odoo/ordenes-sin-enlazar, para Repartir)
+// Tareas desde las líneas (POST /v1/servicios/{id}/tareas/desde-orden)
+// ---------------------------------------------------------------------------
+
+export const TareaDesdeOrden = z
+  .object({
+    partidaId: Id.meta({ description: "La línea de la orden de este servicio que se vuelve tarea." }),
+    responsableId: Id.nullable()
+      .optional()
+      .meta({ description: "Una persona del equipo. Sin valor, el responsable del servicio; null, sin responsable." }),
+    vence: FechaISO.nullable().optional(),
+  })
+  .meta({ id: "TareaDesdeOrden" });
+export type TareaDesdeOrden = z.infer<typeof TareaDesdeOrden>;
+
+export const TareasDesdeOrden = z
+  .object({
+    tareas: z
+      .array(TareaDesdeOrden)
+      .min(1, "Elige al menos una línea.")
+      .max(50, "Máximo 50 líneas a la vez."),
+  })
+  .meta({
+    id: "TareasDesdeOrden",
+    description: "Líneas de la orden que se vuelven tareas. Todas o ninguna. El texto de cada tarea es el de su línea.",
+  });
+export type TareasDesdeOrden = z.infer<typeof TareasDesdeOrden>;
+
+export const TareasCreadas = z.object({ tareas: z.array(Tarea) }).meta({ id: "TareasCreadas", description: "Las tareas creadas, en el orden en que se pidieron." });
+export type TareasCreadas = z.infer<typeof TareasCreadas>;
+
+// ---------------------------------------------------------------------------
+// Los presupuestos enviados y las órdenes confirmadas sin servicio (GET /v1/odoo/ordenes-sin-enlazar,
+// para la columna «Entró» del tablero; ADR 0019)
 // ---------------------------------------------------------------------------
 
 const ServicioAbiertoDeLaPropiedad = z

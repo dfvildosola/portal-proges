@@ -2,7 +2,7 @@
 // El menú de la izquierda, solo en computador (1024 px o más). En el celular lo reemplaza la barra
 // de abajo. Resultados lo ven la jefatura y el administrador; Configuración, todo el equipo (los
 // maestros los registra cualquiera; el resto de la pantalla lo ve solo el administrador).
-import { Building2, ChartColumn, ClipboardList, LayoutDashboard, ListChecks, Settings, type LucideIcon } from "lucide-react";
+import { Building2, CalendarCheck, ChartColumn, ClipboardList, LayoutDashboard, ListChecks, Settings, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ type Entrada = { href: string; texto: string; icono: LucideIcon };
 
 const PRINCIPAL: Entrada[] = [
   { href: "/inicio", texto: "Inicio", icono: LayoutDashboard },
+  { href: "/hoy", texto: "Hoy", icono: CalendarCheck },
   { href: "/servicios", texto: "Servicios", icono: ListChecks },
   { href: "/propiedades", texto: "Propiedades", icono: Building2 },
   { href: "/repartir", texto: "Repartir", icono: ClipboardList },
