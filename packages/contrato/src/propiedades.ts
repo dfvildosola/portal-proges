@@ -207,7 +207,7 @@ export const PropiedadResumen = z
       .optional()
       .meta({
         description:
-          "SOLO EQUIPO. Cuántos de sus servicios abiertos son nuevos (por revisar, por confirmar o sin responsable): la columna «Nuevo» del tablero.",
+          "SOLO EQUIPO. Cuántos de sus servicios abiertos son nuevos (por revisar, por confirmar o sin responsable): las columnas «Entró» y «Sin responsable» del tablero.",
       }),
     esperandoMasAntiguo: FichaEsperando.extend({ servicioId: Id })
       .nullable()
@@ -278,7 +278,7 @@ export const FichaServicio = z
     nuevo: z
       .boolean()
       .optional()
-      .meta({ description: "SOLO EQUIPO. Si está en la columna «Nuevo» del tablero: por revisar, por confirmar o sin responsable." }),
+      .meta({ description: "SOLO EQUIPO. Si está en «Entró» o «Sin responsable» del tablero: por revisar, por confirmar o sin responsable." }),
   })
   .meta({ id: "FichaServicio", description: "Un servicio de la propiedad, con a quién se espera." });
 export type FichaServicio = z.infer<typeof FichaServicio>;

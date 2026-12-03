@@ -4,7 +4,7 @@
 // recepción: el servicio ya se sigue con sus etapas y tareas.
 //
 // Es un Server Component: pide su propio dato a la API (`GET /v1/servicios/{id}/orden`).
-import type { OrdenDelServicio, OrdenDelServicioEquipo } from "@proges/contrato";
+import type { EquipoPersona, OrdenDelServicio, OrdenDelServicioEquipo } from "@proges/contrato";
 import { ErrorDeCarga } from "@/componentes/comunes/error-de-carga";
 import { Fecha } from "@/componentes/comunes/fecha";
 import { Monto } from "@/componentes/comunes/monto";
@@ -13,8 +13,8 @@ import { DesenlazarOrden } from "@/componentes/obra/desenlazar-orden";
 import { FormularioOrden } from "@/componentes/obra/formulario-orden";
 import { Tarjeta, TarjetaTitulo } from "@/componentes/ui/tarjeta";
 import { ErrorDeApi, pedir } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { InsigniasDeOrden } from "./insignias-de-orden";
+import { LineaDeOrden, TareasDesdeLineas } from "./tareas-desde-lineas";
 
 type Orden = NonNullable<OrdenDelServicioEquipo["orden"]>;
 
@@ -24,19 +24,7 @@ function LineasDeLaOrden({ lineas }: { lineas: Orden["lineas"] }) {
     <ul className="flex flex-col gap-1.5">
       {lineas.map((linea) => (
         <li key={linea.id}>
-          <Tarjeta tono="item" className={cn("gap-1", linea.quitadaEnOdoo && "opacity-60")}>
-            <div className="flex items-start justify-between gap-3">
-              <p className={cn("min-w-0 text-[13px] font-semibold", linea.quitadaEnOdoo && "line-through")}>
-                {linea.codigo && <span className="mr-1.5 font-mono text-xs text-soft">{linea.codigo}</span>}
-                {linea.descripcion}
-              </p>
-              <Monto valor={linea.precio} className="shrink-0 text-[13px]" />
-            </div>
-            <p className="text-xs text-soft">
-              {linea.cantidad ? `${linea.cantidad} ${linea.unidad ?? ""}`.trim() : "Sin cantidad"}
-              {linea.quitadaEnOdoo && " · Odoo ya no trae esta línea"}
-            </p>
-          </Tarjeta>
+          <LineaDeOrden linea={linea} />
         </li>
       ))}
     </ul>
@@ -46,13 +34,16 @@ function LineasDeLaOrden({ lineas }: { lineas: Orden["lineas"] }) {
 export async function PresupuestoOdoo({
   servicioId,
   editable,
-  numeroInicial,
+  personas,
+  responsableId,
 }: {
   servicioId: string;
   /** El servicio está abierto y ya repartido: se puede enlazar, actualizar. */
   editable: boolean;
-  /** El número que viene de Repartir (`?orden=S00086`), para dejarlo ya escrito en el formulario. */
-  numeroInicial?: string;
+  /** El equipo, para elegir a quién se le asigna cada tarea creada desde las líneas. */
+  personas: EquipoPersona[];
+  /** El responsable del servicio: la persona elegida de entrada al crear tareas. */
+  responsableId: string | null;
 }) {
   let datos: OrdenDelServicio;
   try {
@@ -66,6 +57,10 @@ export async function PresupuestoOdoo({
     return <ErrorDeCarga mensaje="La API entregó la vista del dueño en una pantalla del equipo." />;
   }
   const { orden } = datos;
+  // Las líneas se ofrecen como tareas solo si se puede editar y alguna no tiene tarea ni la quitó Odoo.
+  // Una orden cancelada ya no es trabajo por hacer: sus líneas no se ofrecen como tareas.
+  const ofreceTareas =
+    editable && !!orden && orden.estado !== "CANCELADA" && orden.lineas.some((linea) => !linea.tarea && !linea.quitadaEnOdoo);
 
   return (
     <Tarjeta>
@@ -75,7 +70,7 @@ export async function PresupuestoOdoo({
       </TarjetaTitulo>
       {!orden ? (
         editable ? (
-          <FormularioOrden servicioId={servicioId} numeroInicial={numeroInicial} />
+          <FormularioOrden servicioId={servicioId} />
         ) : (
           <p className="text-sm text-soft">Este servicio no tiene un presupuesto de Odoo enlazado.</p>
         )
@@ -93,7 +88,11 @@ export async function PresupuestoOdoo({
               <Monto valor={orden.total} className="font-bold" />
             </span>
           </div>
-          <LineasDeLaOrden lineas={orden.lineas} />
+          {ofreceTareas ? (
+            <TareasDesdeLineas servicioId={servicioId} lineas={orden.lineas} personas={personas} responsableId={responsableId} />
+          ) : (
+            <LineasDeLaOrden lineas={orden.lineas} />
+          )}
           <div className="flex flex-wrap items-start gap-2">
             {editable && <ActualizarOrden servicioId={servicioId} />}
             {editable && orden.estado === "CANCELADA" && <DesenlazarOrden servicioId={servicioId} numero={orden.numero} />}

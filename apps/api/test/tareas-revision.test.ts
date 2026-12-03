@@ -40,7 +40,7 @@ test("la tarea de revisión de un pedido no se edita, ni se marca hecha ni se re
   for (const cambio of [{ hecha: true }, { que: "Otra cosa" }, { hecha: false }]) {
     const r = await e.pedir("equipo", "PATCH", ruta, cambio);
     assert.equal(r.estado, 409, JSON.stringify(cambio));
-    assert.match(r.cuerpo.error.mensaje, /aceptar o rechazar el pedido en Repartir/);
+    assert.match(r.cuerpo.error.mensaje, /aceptar o rechazar el pedido en la columna «Entró»/);
   }
   const intacta = await db.tarea.findUniqueOrThrow({ where: { id: tarea.id } });
   assert.equal(intacta.hechaEl, null);
@@ -76,4 +76,18 @@ test("una tarea normal se cambia mientras el servicio está abierto, y no cuando
     assert.match(r.cuerpo.error.mensaje, /servicio ya está cerrado/);
   }
   assert.equal((await e.pedir("equipo", "PATCH", `/v1/tareas/${suelta.cuerpo.id}`, { hecha: true })).estado, 409);
+});
+
+test("borrar la tarea de revisión de un pedido responde 409 y manda a la columna «Entró» de Servicios", async () => {
+  const pedido = await e.pedir("clienteA", "POST", "/v1/pedidos", {
+    tipo: "EVALUACION",
+    descripcion: "Pedido para probar el borrado de la tarea de revisión",
+    propiedadId: propiedadA,
+  });
+  assert.equal(pedido.estado, 201, JSON.stringify(pedido.cuerpo));
+  const tarea = await db.tarea.findFirstOrThrow({ where: { servicioEnCursoId: pedido.cuerpo.servicioId, esRevision: true } });
+  const r = await e.pedir("equipo", "DELETE", `/v1/tareas/${tarea.id}`);
+  assert.equal(r.estado, 409, JSON.stringify(r.cuerpo));
+  assert.match(r.cuerpo.error.mensaje, /aceptándolo o rechazándolo en la columna «Entró» de Servicios\./);
+  assert.equal(await db.tarea.count({ where: { id: tarea.id } }), 1);
 });

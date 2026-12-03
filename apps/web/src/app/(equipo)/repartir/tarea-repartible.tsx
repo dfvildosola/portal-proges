@@ -9,7 +9,7 @@ import { Select } from "@/componentes/ui/select";
 import { Tarjeta } from "@/componentes/ui/tarjeta";
 import { fechaConDia } from "@/lib/formato";
 import { pasarTarea } from "./acciones";
-import { OpcionesDePersonas } from "./opciones-de-personas";
+import { OpcionesDePersonas } from "@/componentes/tablero/opciones-de-personas";
 
 export function TareaRepartible({
   tarea,

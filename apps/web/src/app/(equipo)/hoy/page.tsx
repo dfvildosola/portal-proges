@@ -22,11 +22,17 @@ export default async function Pagina() {
   // Con vista=hoy la API siempre responde la forma «hoy»; si no, es un error de programación.
   if (respuesta.vista !== "hoy") throw new Error(`Hoy esperaba la vista «hoy» y llegó «${respuesta.vista}».`);
   const { atrasadas, hoy, manana, masAdelante } = respuesta;
+  // De mis servicios: la API las entrega con las que vencen antes primero (las atrasadas arriba).
+  // El rojo del grupo se decide con el «hoy» que manda la API, no con el reloj de la web.
+  const { deMisServicios } = respuesta;
+  const primera = deMisServicios[0]?.vence;
+  const hayAtrasadas = primera != null && primera < respuesta.fecha;
   const nombre = quien.tipo === "usuario" ? quien.usuario.nombre.split(" ")[0] : "";
   const total = atrasadas.length + hoy.length + manana.length;
 
   return (
-    <div className="flex flex-col gap-5">
+    // En el computador, un ancho legible (una lista a 1280 px de ancho es difícil de seguir); en el celular ocupa todo.
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
       <EncabezadoDePagina titulo="Hoy" subtitulo={`${fechaConDia(respuesta.fecha)}${nombre ? ` · ${nombre}` : ""}`}>
         {/* En el celular el botón de anotar flota abajo, al alcance del pulgar; aquí es para el computador. */}
         <Link href="/anotar" className={cn(estiloBoton(), "hidden lg:inline-flex")}>
@@ -34,8 +40,10 @@ export default async function Pagina() {
         </Link>
       </EncabezadoDePagina>
 
-      {total === 0 ? (
+      {total === 0 && deMisServicios.length === 0 ? (
         <Vacio texto="No tienes tareas para hoy ni para mañana. Buen momento para anotar lo que viste en terreno." />
+      ) : total === 0 ? (
+        <p className="text-sm text-soft">No tienes tareas propias para hoy ni para mañana.</p>
       ) : (
         <>
           <GrupoDeTareas titulo="Atrasadas" tareas={atrasadas} urgente />
@@ -43,6 +51,14 @@ export default async function Pagina() {
           <GrupoDeTareas titulo="Mañana" tareas={manana} />
         </>
       )}
+
+      <GrupoDeTareas
+        titulo="De mis servicios"
+        tareas={deMisServicios}
+        urgente={hayAtrasadas}
+        mostrarResponsable
+        mostrarFecha
+      />
 
       {masAdelante > 0 && (
         <p className="text-center text-xs text-soft">

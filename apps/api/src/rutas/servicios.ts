@@ -46,7 +46,7 @@ servicios.openapi(
     tags: ["Servicios"],
     summary: "El tablero de servicios, o una lista",
     description:
-      "vista=tablero (solo el equipo): los servicios abiertos según quién tiene la pelota. NUEVO: falta confirmarlos o repartirlos (pedido del dueño sin aceptar, por confirmar de la carga inicial, o sin responsable). Los demás ya tienen responsable: NOS_TOCA: no se espera a nadie y hay tareas pendientes, o aún no tiene tareas. ESPERANDO: se espera a alguien, con los días que lleva. POR_ENTREGAR: sin espera, con al menos una tarea y todas hechas. Cada servicio trae su próxima tarea pendiente (la que vence primero) y si está atrasada. vista=lista: una página de servicios; un dueño o una llave ve solo los suyos, sin responsable.",
+      "vista=tablero (solo el equipo): los servicios abiertos en seis columnas que se calculan solas, en este orden de precedencia. entro: un pedido del dueño que falta aceptar o rechazar (la tarjeta trae el pedido). sinResponsable: nadie lo lleva, o es de la carga inicial y está por confirmar. esperando: tiene responsable y se espera a alguien, con los días que lleva. enMarcha: tiene tareas pendientes, con las atrasadas primero. paraCerrar: tuvo tareas y todas están hechas. sinProximaTarea: tiene responsable y nunca tuvo tareas. La tarea «Revisar y repartir» no cuenta. Cada servicio trae su próxima tarea pendiente (la que vence primero) con su responsable y si está atrasada. vista=lista: una página de servicios; un dueño o una llave ve solo los suyos, sin responsable.",
     request: { query: ServiciosConsulta },
     responses: { 200: json(ServiciosRespuesta, "El tablero o la página de servicios."), ...errores(400, 401, 403) },
   }),
@@ -237,7 +237,7 @@ servicios.openapi(
     tags: ["Servicios"],
     summary: "Cambiar el responsable o a quién se espera",
     description:
-      "Solo el equipo. Cada cambio de «esperando a» fija el día de inicio (hoy) y deja un Evento de tipo ESPERA con el valor anterior y el nuevo; null es «nos toca». Esperar a «OTRO» exige el detalle. Un servicio cerrado o todavía «por revisar» responde 409.",
+      "Solo el equipo. Cada cambio de «esperando a» fija el día de inicio (hoy) y deja un Evento de tipo ESPERA con el valor anterior y el nuevo; null es «nos toca». Esperar a «OTRO» exige el detalle. Elegir una persona como responsable de un servicio «por confirmar» también lo confirma, en la misma escritura. Un servicio cerrado o todavía «por revisar» responde 409.",
     request: { params: ParamId, body: { content: { "application/json": { schema: ServicioCambiar } }, required: true } },
     responses: { 200: json(ServicioEquipo, "La ficha ya cambiada."), ...errores(400, 401, 403, 404, 409) },
   }),
@@ -263,7 +263,7 @@ servicios.openapi(
     if (!s) throw new ErrorApi(404, SERVICIO_NO_ENCONTRADO);
     if (s.estado !== "ABIERTO") throw new ErrorApi(409, "Este servicio ya está cerrado.");
     if (s.porRevisar) {
-      throw new ErrorApi(409, "Este servicio viene de un pedido: primero acéptalo o recházalo en Pedidos.");
+      throw new ErrorApi(409, "Este servicio viene de un pedido: primero acéptalo o recházalo en su tarjeta de «Entró», en Servicios.");
     }
 
     await exigirResponsableValido(cambio.responsableId);
@@ -276,6 +276,8 @@ servicios.openapi(
         where: { id, organizationId: orgId, estado: "ABIERTO" },
         data: {
           ...(cambio.responsableId !== undefined ? { responsableId: cambio.responsableId } : {}),
+          // Tomar el servicio ya dice que es real: lo mismo que hace «Confirmar» (POST …/confirmar).
+          ...(cambio.responsableId ? { porConfirmar: false } : {}),
           ...plan.datos,
         },
       });
@@ -329,7 +331,7 @@ servicios.openapi(
     if (!s) throw new ErrorApi(404, SERVICIO_NO_ENCONTRADO);
     if (s.estado !== "ABIERTO") throw new ErrorApi(409, "Este servicio ya está cerrado.");
     if (s.porRevisar) {
-      throw new ErrorApi(409, "Este servicio viene de un pedido: primero acéptalo o recházalo en Pedidos.");
+      throw new ErrorApi(409, "Este servicio viene de un pedido: primero acéptalo o recházalo en su tarjeta de «Entró», en Servicios.");
     }
 
     // Solo una obra se cierra en el cierre de la obra, con sus partidas recibidas. Los demás

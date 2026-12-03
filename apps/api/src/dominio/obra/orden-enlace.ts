@@ -29,11 +29,11 @@ import { exigirAbierto, type servicioParaEscribir } from "./permisos-obra";
 type ServicioCargado = Awaited<ReturnType<typeof servicioParaEscribir>>["servicio"];
 
 // Lo que se lee de Odoo, con el estado y la facturación ya en las palabras del portal.
-type OrdenLeida = { orden: OrdenOdoo; estado: contrato.EstadoOrden; facturacion: contrato.FacturacionOrden };
+export type OrdenLeida = { orden: OrdenOdoo; estado: contrato.EstadoOrden; facturacion: contrato.FacturacionOrden };
 
 // Lee la orden en Odoo, en cualquier estado. Una orden que no existe es 404 con el campo `numero`;
 // Odoo caído, o un estado que el portal no conoce, 502.
-async function traerOrden(odoo: Odoo, numero: string): Promise<OrdenLeida> {
+export async function traerOrden(odoo: Odoo, numero: string): Promise<OrdenLeida> {
   let orden: OrdenOdoo;
   try {
     orden = await odoo.leerOrden(numero);
@@ -60,13 +60,16 @@ function exigirMismaOrden(leida: OrdenLeida, odooOrderId: number): void {
   }
 }
 
-// Una orden se enlaza a un solo servicio.
-async function exigirOrdenLibre(servicio: ServicioCargado, orden: OrdenOdoo): Promise<void> {
-  if (servicio.orden) {
-    throw new ErrorApi(409, `Este servicio ya tiene la orden ${servicio.orden.numero}. Usa «Volver a traer la orden» para ponerla al día.`, {
-      numero: "Este servicio ya tiene una orden enlazada.",
-    });
+// Una cancelada no se enlaza: ya no corre. (Si se cancela después de enlazarla, se desenlaza.)
+export function exigirNoCancelada(leida: OrdenLeida): void {
+  if (leida.estado === "CANCELADA") {
+    const mensaje = `La orden ${leida.orden.numero} está cancelada en Odoo.`;
+    throw new ErrorApi(409, mensaje, { numero: mensaje });
   }
+}
+
+// Una orden se enlaza a un solo servicio: si ya cuelga de otro, 409.
+export async function exigirOrdenNoEnlazada(orden: OrdenOdoo): Promise<void> {
   const otra = await db.ordenDueno.findFirst({
     where: { odooOrderId: orden.id },
     select: { servicioEnCurso: { select: { property: { select: { direccion: true } }, servicio: { select: { nombre: true } } } } },
@@ -76,6 +79,16 @@ async function exigirOrdenLibre(servicio: ServicioCargado, orden: OrdenOdoo): Pr
     const mensaje = `La orden ${orden.numero} ya está enlazada a otro servicio: «${catalogo.nombre}» en ${property.direccion}.`;
     throw new ErrorApi(409, mensaje, { numero: mensaje });
   }
+}
+
+// Además, un servicio lleva una sola orden.
+async function exigirOrdenLibre(servicio: ServicioCargado, orden: OrdenOdoo): Promise<void> {
+  if (servicio.orden) {
+    throw new ErrorApi(409, `Este servicio ya tiene la orden ${servicio.orden.numero}. Usa «Volver a traer la orden» para ponerla al día.`, {
+      numero: "Este servicio ya tiene una orden enlazada.",
+    });
+  }
+  await exigirOrdenNoEnlazada(orden);
 }
 
 // Las columnas de la llave única que chocó en un P2002 («ya existe uno igual»). Prisma 7 con el
@@ -90,6 +103,72 @@ function camposDelChoque(e: Prisma.PrismaClientKnownRequestError): string[] {
   return Array.isArray(campos) ? campos.map((c) => String(c).replaceAll('"', "")) : [];
 }
 
+// Dos enlaces a la vez: el segundo choca con una llave única. Cuál dice qué pasó. Devuelve el error
+// para lanzarlo (`throw explicarChoque(e, numero)`): si no es un choque conocido, devuelve el mismo.
+export function explicarChoque(e: unknown, numero: string): unknown {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+    const campos = camposDelChoque(e);
+    if (campos.includes("odooOrderId")) {
+      const mensaje = `La orden ${numero} ya está enlazada a otro servicio.`;
+      return new ErrorApi(409, mensaje, { numero: mensaje });
+    }
+    if (campos.includes("servicioEnCursoId")) return new ErrorApi(409, "Este servicio ya tiene una orden enlazada.");
+  }
+  return e;
+}
+
+// Si la propiedad aún no tiene su cuenta analítica y la orden trae una sola, esa cuenta queda
+// guardada para la próxima orden. Si trae varias (cubre varias unidades), no se adivina cuál es la
+// de esta. Devuelve la cuenta a guardar, o null si no hay nada que guardar.
+export function cuentaParaGuardar(propiedad: { odooCuentaAnalitica: string | null }, orden: OrdenOdoo): string | null {
+  const codigos = codigosDeCuentas(orden.cuentasAnaliticas);
+  return !propiedad.odooCuentaAnalitica && codigos.length === 1 ? codigos[0] : null;
+}
+
+// Lo que se guarda al enlazar una orden, dentro de una transacción que arma quien llama (así el
+// servicio recién creado, si lo hay, queda en la misma): la orden con su estado y facturación, sus
+// partidas y la cuenta analítica de la propiedad. La comparten «enlazar a un servicio» y «abrir
+// el servicio desde la orden».
+export async function guardarEnlace(
+  tx: Prisma.TransactionClient,
+  d: {
+    orgId: string;
+    servicioId: string;
+    propiedadId: string;
+    leida: OrdenLeida;
+    plan: PlanDeOrden;
+    cuenta: string | null;
+    usuarioId: string;
+  },
+): Promise<void> {
+  const { orden, estado, facturacion } = d.leida;
+  const creada = await tx.ordenDueno.create({
+    data: {
+      organizationId: d.orgId,
+      servicioEnCursoId: d.servicioId,
+      numero: orden.numero,
+      odooOrderId: orden.id,
+      total: d.plan.total,
+      moneda: d.plan.moneda,
+      facturado: d.plan.facturado,
+      estado,
+      facturacion,
+    },
+  });
+  await tx.partida.createMany({
+    data: d.plan.nuevas.map((p) => ({
+      organizationId: d.orgId,
+      servicioEnCursoId: d.servicioId,
+      ordenId: creada.id,
+      moneda: d.plan.moneda,
+      ...p,
+    })),
+  });
+  if (d.cuenta !== null) {
+    await tx.property.update({ where: { id: d.propiedadId }, data: { odooCuentaAnalitica: d.cuenta, modificadoPorId: d.usuarioId } });
+  }
+}
+
 // Lo que el equipo tiene que saber antes de confirmar.
 function avisosDeOrden(estado: contrato.EstadoOrden, plan: PlanDeOrden): string[] {
   const avisos: string[] = [];
@@ -100,7 +179,7 @@ function avisosDeOrden(estado: contrato.EstadoOrden, plan: PlanDeOrden): string[
 }
 
 // planDeOrden rechaza una moneda que no sea CLP ni UF con un Error común: hacia la web, un 400.
-function planOError(orden: OrdenOdoo, existentes: PartidaExistente[]): PlanDeOrden {
+export function planOError(orden: OrdenOdoo, existentes: PartidaExistente[]): PlanDeOrden {
   try {
     return planDeOrden(orden, existentes);
   } catch (e) {
@@ -146,68 +225,24 @@ export async function revisarOEnlazarOrden(
   exigirAbierto(servicio.estado);
   const leida = await traerOrden(odoo, numero);
   const { orden } = leida;
-  // Una cancelada no se enlaza: ya no corre. (Si se cancela después de enlazarla, se desenlaza.)
-  if (leida.estado === "CANCELADA") {
-    const mensaje = `La orden ${orden.numero} está cancelada en Odoo.`;
-    throw new ErrorApi(409, mensaje, { numero: mensaje });
-  }
+  exigirNoCancelada(leida);
   await exigirOrdenLibre(servicio, orden);
   const plan = planOError(orden, []);
   const revision = await revisionDe(servicio, leida, plan);
   if (!confirmar) return { enlazada: false, revision, mensaje: null };
 
   const orgId = servicio.organizationId;
-  // Si la propiedad aún no tiene su cuenta analítica y la orden trae una sola, queda guardada para
-  // la próxima orden. Si trae varias (cubre varias unidades), no se adivina cuál es la de esta.
-  const codigos = codigosDeCuentas(orden.cuentasAnaliticas);
-  const cuenta = codigos.length === 1 ? codigos[0] : null;
-  const guardarCuenta = !servicio.property.odooCuentaAnalitica && cuenta !== null;
+  const cuenta = cuentaParaGuardar(servicio.property, orden);
 
   try {
     // Todo o nada: la orden, sus partidas y la cuenta quedan juntas, o no queda nada. Si otra
     // persona enlazó esta orden (o una orden a este servicio) mientras tanto, la base lo rechaza
     // con sus llaves únicas y el catch de abajo lo explica.
-    await db.$transaction(async (tx) => {
-      const creada = await tx.ordenDueno.create({
-        data: {
-          organizationId: orgId,
-          servicioEnCursoId: servicio.id,
-          numero: orden.numero,
-          odooOrderId: orden.id,
-          total: plan.total,
-          moneda: plan.moneda,
-          facturado: plan.facturado,
-          estado: leida.estado,
-          facturacion: leida.facturacion,
-        },
-      });
-      await tx.partida.createMany({
-        data: plan.nuevas.map((p) => ({
-          organizationId: orgId,
-          servicioEnCursoId: servicio.id,
-          ordenId: creada.id,
-          moneda: plan.moneda,
-          ...p,
-        })),
-      });
-      if (guardarCuenta) {
-        await tx.property.update({
-          where: { id: servicio.property.id },
-          data: { odooCuentaAnalitica: cuenta, modificadoPorId: usuarioId },
-        });
-      }
-    });
+    await db.$transaction((tx) =>
+      guardarEnlace(tx, { orgId, servicioId: servicio.id, propiedadId: servicio.property.id, leida, plan, cuenta, usuarioId }),
+    );
   } catch (e) {
-    // Dos enlaces a la vez: el segundo choca con una llave única. Cuál dice qué pasó.
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      const campos = camposDelChoque(e);
-      if (campos.includes("odooOrderId")) {
-        const mensaje = `La orden ${orden.numero} ya está enlazada a otro servicio.`;
-        throw new ErrorApi(409, mensaje, { numero: mensaje });
-      }
-      if (campos.includes("servicioEnCursoId")) throw new ErrorApi(409, "Este servicio ya tiene una orden enlazada.");
-    }
-    throw e;
+    throw explicarChoque(e, orden.numero);
   }
   return { enlazada: true, revision, mensaje: `Orden ${orden.numero} enlazada: ${plan.nuevas.length} líneas.` };
 }

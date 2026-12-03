@@ -225,8 +225,12 @@ export const TareasHoy = z
     hoy: z.array(TareaConServicio),
     manana: z.array(TareaConServicio),
     masAdelante: z.number().int().meta({ description: "Cuántas más tienes abiertas, para después o sin fecha." }),
+    deMisServicios: z.array(TareaConServicio).meta({
+      description:
+        "Tareas abiertas de otros (o de nadie) en los servicios que llevo, sin «Revisar y repartir». Las que vencen antes, primero; las sin fecha, al final.",
+    }),
   })
-  .meta({ id: "TareasHoy", description: "Mis tareas abiertas de hoy." });
+  .meta({ id: "TareasHoy", description: "Mis tareas abiertas de hoy, y las de otros en mis servicios." });
 
 const CargaDePersona = z.object({
   persona: TrabajoPersona,
@@ -284,15 +288,39 @@ export const ServicioFilaEquipo = ServicioFila.extend({
 }).meta({ id: "ServicioFilaEquipo", description: "Un servicio en una lista, como lo ve el equipo." });
 export type ServicioFilaEquipo = z.infer<typeof ServicioFilaEquipo>;
 
+// Un pedido del dueño: lo que pidió y quién. Va antes del tablero porque la tarjeta de «Entró» lo
+// lleva dentro.
+export const PedidoDueno = z
+  .object({
+    id: Id,
+    estado: SolicitudEstado,
+    tipo: ServicioTipo,
+    descripcion: z.string(),
+    propiedad: TrabajoPropiedad,
+    creadoEl: FechaHoraISO,
+    motivoRechazo: z.string().nullable(),
+    servicioId: Id.nullable().meta({ description: "El servicio abierto, una vez aceptado el pedido." }),
+  })
+  .meta({ id: "PedidoDueno", description: "Un pedido como lo ve quien lo hizo." });
+export type PedidoDueno = z.infer<typeof PedidoDueno>;
+
+export const PedidoEquipo = PedidoDueno.extend({
+  cliente: TrabajoCliente,
+  pedidoPor: TrabajoPersona,
+}).meta({ id: "PedidoEquipo", description: "Un pedido en la bandeja del equipo." });
+export type PedidoEquipo = z.infer<typeof PedidoEquipo>;
+
 export const TareaProxima = z
   .object({
     que: z.string(),
     vence: FechaISO.nullable(),
     atrasada: z.boolean().meta({ description: "Vence antes de hoy (el día de Chile con el que respondió la API). Sin fecha nunca está atrasada." }),
+    responsable: TrabajoPersona.nullable().meta({ description: "Quién la hace; null si no la lleva nadie." }),
   })
   .meta({
     id: "TareaProxima",
-    description: "La próxima tarea pendiente de un servicio: la que vence primero (las que no tienen fecha, al final).",
+    description:
+      "La próxima tarea pendiente de un servicio: la que vence primero (las que no tienen fecha, al final). No cuenta la tarea «Revisar y repartir».",
   });
 export type TareaProxima = z.infer<typeof TareaProxima>;
 
@@ -307,14 +335,20 @@ export const ServicioTableroItem = z
     esperando: Esperando.nullable(),
     porRevisar: z.boolean().meta({ description: "Viene de un pedido del dueño que el equipo todavía no acepta ni rechaza." }),
     porConfirmar: z.boolean().meta({ description: "Se dedujo de la carga inicial y el equipo todavía no lo confirma." }),
-    tareasPendientes: z.number().int(),
+    tareasPendientes: z.number().int().meta({ description: "Las tareas sin hacer, sin contar «Revisar y repartir»." }),
     proximaTarea: TareaProxima.nullable().meta({ description: "null si no tiene tareas pendientes." }),
+    pedido: PedidoEquipo.nullable().meta({
+      description: "El pedido del dueño que falta aceptar o rechazar, para hacerlo en la misma tarjeta. null en los servicios que no están por revisar.",
+    }),
+    numeroOrden: z.string().nullable().meta({
+      description: "El número de la orden de venta de Odoo enlazada («S00053»), para reconocer en el tablero el presupuesto que se abrió. null si no tiene.",
+    }),
     abiertoEl: FechaISO,
   })
   .meta({
     id: "ServicioTableroItem",
     description:
-      "Un servicio abierto en el tablero. Es nuevo (columna «nuevo») si está por revisar, por confirmar o no tiene responsable: `porRevisar`, `porConfirmar` y `responsable: null` dicen por qué.",
+      "Un servicio abierto en el tablero. La columna la decide la API; la tarjeta trae lo necesario para actuar sin salir: el pedido por revisar, la marca «por confirmar», el responsable y la próxima tarea con su responsable.",
   });
 export type ServicioTableroItem = z.infer<typeof ServicioTableroItem>;
 
@@ -337,14 +371,14 @@ export type ServiciosConsulta = z.infer<typeof ServiciosConsulta>;
 export const ServiciosTablero = z
   .object({
     vista: z.literal("tablero"),
-    nuevo: z.array(ServicioTableroItem).meta({ description: "Nuevos: por revisar (pedido del dueño sin aceptar), por confirmar (de la carga inicial) o sin responsable. Falta confirmarlos o repartirlos." }),
-    nosToca: z.array(ServicioTableroItem).meta({ description: "Con responsable y ya confirmados, sin «esperando a» y con tareas pendientes, o sin ninguna tarea todavía: nos toca." }),
-    esperando: z.array(ServicioTableroItem).meta({ description: "Con responsable, ya confirmados y con «esperando a»; los que llevan más días, primero." }),
-    porEntregar: z
-      .array(ServicioTableroItem)
-      .meta({ description: "Con responsable y ya confirmados, sin espera, con al menos una tarea y todas hechas: falta entregarlos o darlos por terminados." }),
+    entro: z.array(ServicioTableroItem).meta({ description: "Entró: un pedido del dueño que todavía no se acepta ni se rechaza. Los más antiguos primero." }),
+    sinResponsable: z.array(ServicioTableroItem).meta({ description: "Sin responsable: nadie lo lleva, o es de la carga inicial y falta confirmarlo («por confirmar»). Los más antiguos primero." }),
+    sinProximaTarea: z.array(ServicioTableroItem).meta({ description: "Sin próxima tarea: ya tiene responsable, no se espera a nadie y nunca tuvo tareas. Nadie sabe qué sigue. Los más antiguos primero." }),
+    enMarcha: z.array(ServicioTableroItem).meta({ description: "En marcha: con responsable, sin espera y con tareas pendientes. Por el vencimiento de la próxima tarea: las atrasadas primero y las sin fecha al final." }),
+    esperando: z.array(ServicioTableroItem).meta({ description: "Esperando a otro: con responsable y con «esperando a» (aunque tenga tareas pendientes). Los que llevan más días, primero." }),
+    paraCerrar: z.array(ServicioTableroItem).meta({ description: "Para cerrar: con responsable, sin espera y con tareas, todas hechas. Falta cerrarlo. Los más antiguos primero." }),
   })
-  .meta({ id: "ServiciosTablero", description: "Los servicios abiertos agrupados por quién tiene la pelota." });
+  .meta({ id: "ServiciosTablero", description: "Los servicios abiertos en seis columnas que se calculan solas; no se mueven a mano." });
 export type ServiciosTablero = z.infer<typeof ServiciosTablero>;
 
 export const ServiciosLista = z
@@ -421,7 +455,7 @@ export const ServicioEquipo = ServicioDueno.extend({
   porConfirmar: z.boolean(),
   nuevo: z.boolean().meta({
     description:
-      "Está en la columna «Nuevo» del tablero: abierto y por revisar, por confirmar o sin responsable. La regla vive en la API; la web solo lo muestra.",
+      "Está en «Entró» o «Sin responsable» del tablero: abierto y por revisar, por confirmar o sin responsable. La regla vive en la API; la web solo lo muestra.",
   }),
   historialEspera: z.array(CambioDeEspera).meta({ description: "De lo más nuevo a lo más antiguo." }),
   tareas: z.array(Tarea).meta({ description: "Las abiertas primero (por fecha) y después las hechas." }),
@@ -505,26 +539,6 @@ export const PedidoCreado = z
   .meta({ id: "PedidoCreado" });
 export type PedidoCreado = z.infer<typeof PedidoCreado>;
 
-export const PedidoDueno = z
-  .object({
-    id: Id,
-    estado: SolicitudEstado,
-    tipo: ServicioTipo,
-    descripcion: z.string(),
-    propiedad: TrabajoPropiedad,
-    creadoEl: FechaHoraISO,
-    motivoRechazo: z.string().nullable(),
-    servicioId: Id.nullable().meta({ description: "El servicio abierto, una vez aceptado el pedido." }),
-  })
-  .meta({ id: "PedidoDueno", description: "Un pedido como lo ve quien lo hizo." });
-export type PedidoDueno = z.infer<typeof PedidoDueno>;
-
-export const PedidoEquipo = PedidoDueno.extend({
-  cliente: TrabajoCliente,
-  pedidoPor: TrabajoPersona,
-}).meta({ id: "PedidoEquipo", description: "Un pedido en la bandeja del equipo." });
-export type PedidoEquipo = z.infer<typeof PedidoEquipo>;
-
 export const PedidosConsulta = z.object({
   estado: SolicitudEstado.optional().meta({ description: "Para el equipo, por defecto solo los NUEVA; para un dueño, todos los suyos." }),
   cliente: Id.optional().meta({ description: "Solo el equipo: los pedidos de este cliente." }),
@@ -561,7 +575,7 @@ export type PedidoRechazar = z.infer<typeof PedidoRechazar>;
 export const InicioCifras = z
   .object({
     serviciosEnCurso: z.number().int().meta({ description: "Todos los abiertos, menos los pedidos del dueño que todavía no se aceptan." }),
-    nuevosSinRepartir: z.number().int().meta({ description: "Los de la columna «nuevo» del tablero: por revisar, por confirmar o sin responsable." }),
+    nuevosSinRepartir: z.number().int().meta({ description: "Los de las columnas «Entró» y «Sin responsable» del tablero: pedido sin aceptar, por confirmar o sin responsable." }),
     esperando: z.number().int(),
     esperandoMasDe10Dias: z.number().int(),
     tareasAtrasadas: z.number().int(),
@@ -585,7 +599,7 @@ export const InicioEquipo = z
   .object({
     fecha: FechaISO.meta({ description: "El «hoy» en Chile con el que se calculó." }),
     cifras: InicioCifras,
-    nuevo: z.array(ServicioTableroItem).meta({ description: "Los nuevos: por revisar, por confirmar o sin responsable (los más antiguos primero, hasta 6; la cifra `nuevosSinRepartir` los cuenta todos y el resto se ve en el tablero)." }),
+    nuevo: z.array(ServicioTableroItem).meta({ description: "Los nuevos: las columnas «Entró» y «Sin responsable» juntas, con «Entró» primero (los más antiguos primero, hasta 6; la cifra `nuevosSinRepartir` los cuenta todos y el resto se ve en el tablero)." }),
     trabado: z.object({
       esperandoMasDe10Dias: z.array(ServicioTableroItem).meta({ description: "Los que llevan más días esperando, primero." }),
       tareasAtrasadas: z.array(TareaConServicio).meta({ description: "Las más atrasadas primero (hasta 30)." }),

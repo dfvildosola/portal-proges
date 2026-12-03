@@ -1,12 +1,14 @@
-// Los presupuestos y órdenes de Odoo que siguen vivos y no tienen servicio: la bandeja de Repartir
-// (GET /v1/odoo/ordenes-sin-enlazar; ADR 0018 §7). Solo la ve el equipo.
+// Los presupuestos y órdenes de Odoo que siguen vivos y no tienen servicio: la columna «Entró» del
+// tablero (GET /v1/odoo/ordenes-sin-enlazar; ADR 0018 §7 y 0019). Solo la ve el equipo. Entran los
+// presupuestos ENVIADOS y las órdenes CONFIRMADAS; los borradores no: todavía no se le ofrecieron
+// al cliente.
 //
 // Piensa en una bandeja de papeles sueltos: cada presupuesto que se hizo en Odoo y todavía no se
 // colgó de ningún servicio. Al lado de cada uno, el portal sugiere de qué propiedad parece ser,
 // por su cuenta analítica, y qué servicios abiertos tiene esa propiedad. El equipo siempre
 // confirma: desde ahí se va a Revisar y Enlazar, como desde la ficha.
 //
-// Si Odoo no responde, Repartir no se cae: la bandeja viene vacía y con el mensaje del error, y
+// Si Odoo no responde, el tablero no se cae: la bandeja viene vacía y con el mensaje del error, y
 // el resto de la pantalla sigue funcionando. Si solo una orden trae algo raro (una moneda que no
 // es CLP ni UF), se salta esa y se avisa cuál: las demás se muestran.
 import { db } from "@proges/db";
@@ -17,6 +19,7 @@ import type { Odoo } from "../../integraciones/tipos";
 import { espaciosQueLee } from "../../permisos";
 import { aFechaISO, aMonto } from "../../util/al-contrato";
 import { calzaConAlguna, codigosDeCuentas, estadoDeOrden, facturacionDeOrden, monedaDeOrden } from "./orden-odoo";
+import { tipoDeOrden, type LineaParaTipo, type TipoDeOrden } from "./tipo-de-orden";
 
 // Lo de Odoo ya traducido a las palabras del portal.
 type OrdenSuelta = {
@@ -29,7 +32,19 @@ type OrdenSuelta = {
   total: contrato.Monto;
   lineas: string[];
   cuentasAnaliticas: string[];
-};
+} & TipoDeOrden;
+
+// Las líneas de una orden viva con su código y su plata, para sugerir el tipo de servicio. Si el
+// lector de Odoo trae la plata de cada línea (`plataPorLinea`), se usa. Si no, se saca el código
+// del texto de cada línea («RR-001 Cambio de piso») y todas pesan igual: gana la familia con más
+// líneas. Es menos fino, pero nunca deja la sugerencia en blanco.
+function lineasParaTipo(o: OrdenViva & { plataPorLinea?: LineaParaTipo[] }): LineaParaTipo[] {
+  if (o.plataPorLinea) return o.plataPorLinea;
+  return o.lineas.map((texto) => {
+    const primera = texto.split(" ")[0];
+    return { codigo: /^[A-Za-z]+-\d+$/.test(primera) ? primera : null, subtotal: 1 };
+  });
+}
 
 // De la más nueva a la más vieja; las sin fecha al final. A igual fecha, la de id mayor (la que
 // se creó después en Odoo) primero.
@@ -52,6 +67,7 @@ function traducir(o: OrdenViva): OrdenSuelta {
     total: aMonto(o.total, monedaDeOrden(o.moneda)),
     lineas: o.lineas,
     cuentasAnaliticas: codigosDeCuentas(o.cuentasAnaliticas),
+    ...tipoDeOrden(lineasParaTipo(o)),
   };
 }
 
@@ -79,6 +95,11 @@ async function leerVivas(odoo: Odoo): Promise<Lectura> {
   const saltadas: string[] = [];
   for (const o of crudas) {
     try {
+      // Los borradores y las canceladas no se muestran, así que tampoco se avisa de ellas: el
+      // estado se mira antes de traducir lo demás (moneda, facturación…). Un estado que el portal
+      // no conoce sí avisa: no se sabe si se mostraría.
+      const estado = estadoDeOrden(o.estado);
+      if (estado !== "ENVIADO" && estado !== "CONFIRMADA") continue;
       vivas.push(traducir(o));
     } catch (e) {
       saltadas.push(`${o.numero} (${motivoDe(e)})`);
@@ -90,7 +111,8 @@ async function leerVivas(odoo: Odoo): Promise<Lectura> {
 export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contrato.OrdenesSinEnlazar> {
   const lectura = await leerVivas(odoo);
   if (lectura.caido) return { items: [], odooError: lectura.mensaje };
-  const { vivas, aviso } = lectura;
+  const { aviso } = lectura;
+  const { vivas } = lectura;
 
   // Las que ya cuelgan de un servicio, en cualquier espacio: una orden se enlaza una sola vez.
   const enlazadas = new Set(
@@ -153,6 +175,8 @@ export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contr
     total: o.total,
     lineas: o.lineas,
     cuentasAnaliticas: o.cuentasAnaliticas,
+    tipoSugerido: o.tipoSugerido,
+    tiposPosibles: o.tiposPosibles,
     propiedades: candidatas
       .filter((p) => calzaConAlguna(o.cuentasAnaliticas, p))
       .map((p) => ({

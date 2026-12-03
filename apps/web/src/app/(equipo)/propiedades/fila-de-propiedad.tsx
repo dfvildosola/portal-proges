@@ -17,7 +17,7 @@ const enlace = (p: PropiedadResumen) => `/propiedades/${encodeURIComponent(p.id)
 
 // En qué está lo que hay en curso: solo tiene sentido si hay algo (si no, «Nos toca» sería un dato
 // falso). Si alguno de sus servicios es nuevo (por confirmar, por revisar o sin responsable), dice
-// «Nuevo», como la columna del tablero, y además a quién se espera si algún servicio espera: una
+// «Nuevo», como «Entró» y «Sin responsable» del tablero, y además a quién se espera si algún servicio espera: una
 // obra trabada no se puede esconder detrás de una venta recién llegada.
 function Espera({ p }: { p: PropiedadResumen }) {
   if (p.serviciosEnCurso === 0) return <span className="text-soft">—</span>;

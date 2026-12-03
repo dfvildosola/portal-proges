@@ -313,7 +313,7 @@ export async function leerOrden(numero: string): Promise<OrdenOdoo> {
 }
 
 // ----------------------------------------------------------------------------
-// Las órdenes vivas (para Repartir, ADR 0018)
+// Las órdenes vivas (para la columna «Entró» del tablero, ADR 0018 y 0019)
 // ----------------------------------------------------------------------------
 
 export type OrdenViva = {

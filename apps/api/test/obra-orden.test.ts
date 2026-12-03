@@ -148,7 +148,7 @@ describe("la orden de Odoo (pura)", () => {
     assert.match(veredicto.mensaje, /también trae 70-99-107/);
     // Ninguna de las dos es de una propiedad sin cuenta ni rol.
     assert.equal(compararCuenta(varias, { ...propia, odooCuentaAnalitica: null }, []).tipo, "ninguna");
-    // La misma limpieza sirve para sugerir en Repartir.
+    // La misma limpieza sirve para sugerir la propiedad en «Entró».
     assert.equal(calzaConAlguna(["70-99-106"], { rolSII: null, odooCuentaAnalitica: "70-99-106  " }), true);
     assert.equal(calzaConAlguna(["ab-1"], { rolSII: "AB-1", odooCuentaAnalitica: null }), true);
     assert.equal(calzaConAlguna(["AB-1"], { rolSII: null, odooCuentaAnalitica: null }), false);

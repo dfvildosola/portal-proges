@@ -122,7 +122,7 @@ before(async () => {
   adminId = (await nuevoServicio(propiedadVentaId, "ADMINISTRACION")).id;
   obraId = (await nuevoServicio(propiedadVentaId, "OBRA")).id;
   abiertoRepartirId = (await nuevoServicio(propiedadRepartirId, "VENTA")).id;
-  // Estos tres no se sugieren en Repartir: uno espera que la jefatura lo revise, otro ya terminó y
+  // Estos tres no se sugieren en «Entró»: uno espera que la jefatura lo revise, otro ya terminó y
   // el último ya tiene su orden (un servicio lleva 0 o 1).
   await nuevoServicio(propiedadRepartirId, "OBRA", { porRevisar: true });
   await nuevoServicio(propiedadRepartirId, "ARRIENDO", { estado: "TERMINADO" });
@@ -368,7 +368,7 @@ describe("Repartir: las órdenes vivas sin servicio", () => {
   const viva = (id: number, numero: string, fecha: string, codigos: string[]): OrdenViva => ({
     id,
     numero,
-    estado: "draft",
+    estado: "sent",
     facturacion: "no",
     cliente: "INVERSIONES DE PRUEBA",
     total: 500_000,
@@ -392,7 +392,7 @@ describe("Repartir: las órdenes vivas sin servicio", () => {
     const [n2, n1] = r.cuerpo.items;
     assert.deepEqual(n2.propiedades, []);
     assert.equal(n1.fecha, "2026-11-01");
-    assert.equal(n1.estado, "PRESUPUESTO");
+    assert.equal(n1.estado, "ENVIADO");
     assert.deepEqual(n1.total, { valor: "500000", moneda: "CLP" });
     assert.deepEqual(n1.propiedades, [
       {
@@ -411,6 +411,26 @@ describe("Repartir: las órdenes vivas sin servicio", () => {
     );
   });
 
+  test("solo entran los presupuestos enviados y los confirmados; los borradores no", async () => {
+    vivas = [
+      { ...viva(759_000_000 + unico, `BOR-${unico}`, "2026-11-12", []), estado: "draft" },
+      { ...viva(760_000_000 + unico, `ENV-${unico}`, "2026-11-11", []), estado: "sent" },
+      { ...viva(761_000_000 + unico, `CON-${unico}`, "2026-11-10", []), estado: "sale" },
+      { ...viva(762_000_000 + unico, `BLO-${unico}`, "2026-11-09", []), estado: "done" },
+    ];
+    const r = await e.pedir("equipo", "GET", "/v1/odoo/ordenes-sin-enlazar");
+    assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+    assert.equal(r.cuerpo.odooError, null);
+    assert.deepEqual(
+      r.cuerpo.items.map((o: { numero: string; estado: string }) => [o.numero, o.estado]),
+      [
+        [`ENV-${unico}`, "ENVIADO"],
+        [`CON-${unico}`, "CONFIRMADA"],
+        [`BLO-${unico}`, "CONFIRMADA"],
+      ],
+    );
+  });
+
   test("una orden rara (en dólares, o con un estado que el portal no conoce) se salta y se avisa; las demás se muestran", async () => {
     vivas = [
       viva(756_000_000 + unico, `N3-${unico}`, "2026-11-10", []),
@@ -425,6 +445,18 @@ describe("Repartir: las órdenes vivas sin servicio", () => {
       `No se muestran: USD-${unico} (la orden está en USD y el portal solo maneja CLP y UF); ` +
         `RARA-${unico} (Odoo entregó la orden con un estado que el portal no conoce: «rara»).`,
     );
+  });
+
+  test("el aviso solo nombra órdenes que se mostrarían: un borrador raro no se menciona", async () => {
+    vivas = [
+      viva(763_000_000 + unico, `OKA-${unico}`, "2026-11-10", []),
+      { ...viva(764_000_000 + unico, `BUS-${unico}`, "2026-11-11", []), estado: "draft", moneda: "USD" },
+      { ...viva(765_000_000 + unico, `ENU-${unico}`, "2026-11-12", []), estado: "sent", moneda: "USD" },
+    ];
+    const r = await e.pedir("equipo", "GET", "/v1/odoo/ordenes-sin-enlazar");
+    assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+    assert.deepEqual(r.cuerpo.items.map((o: { numero: string }) => o.numero), [`OKA-${unico}`]);
+    assert.equal(r.cuerpo.odooError, `No se muestran: ENU-${unico} (la orden está en USD y el portal solo maneja CLP y UF).`);
   });
 
   test("un dueño o una llave no la ven (403)", async () => {

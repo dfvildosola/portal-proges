@@ -1,6 +1,6 @@
 // Rutas de la orden de venta de Odoo de un servicio: mirarla, revisarla y enlazarla, ponerla al
-// día, desenlazar una cancelada y la bandeja de órdenes sin servicio para Repartir (ADR 0012, 0014
-// y 0018).
+// día, desenlazar una cancelada y la bandeja de órdenes sin servicio para la columna «Entró» del
+// tablero (ADR 0012, 0014, 0018 y 0019).
 //
 // En Odoo un presupuesto y una orden son el mismo papel con el mismo folio (S00047): borrador,
 // enviado al dueño, confirmado (o cancelado). Cualquier tipo de servicio puede llevar el suyo, no
@@ -12,10 +12,22 @@
 //    precio por línea) y solo si ya se le envió o está confirmada.
 //  - Enlazar, actualizar y desenlazar: solo el equipo, en el espacio del propio servicio. Una
 //    llave o un dueño reciben 403.
-//  - La bandeja de Repartir: solo el equipo.
+//  - La bandeja de «Entró» y abrir un servicio desde una orden: solo el equipo (abrir escribe en
+//    el espacio de la propiedad elegida).
 import { createRoute, z } from "@hono/zod-openapi";
 import { db } from "@proges/db";
-import { Id, OrdenActualizada, OrdenDelServicio, OrdenDesenlazada, OrdenesSinEnlazar, OrdenPedido, OrdenRespuesta } from "@proges/contrato";
+import {
+  Id,
+  OrdenAbierta,
+  OrdenAbrir,
+  OrdenActualizada,
+  OrdenDelServicio,
+  OrdenDesenlazada,
+  OrdenesSinEnlazar,
+  OrdenPedido,
+  OrdenRespuesta,
+} from "@proges/contrato";
+import { abrirDesdeOrden } from "../dominio/obra/abrir-desde-orden";
 import { actualizarOrden, desenlazarOrden, revisarOEnlazarOrden } from "../dominio/obra/orden-enlace";
 import { ordenesSinEnlazar } from "../dominio/obra/orden-sin-enlazar";
 import { cargarOrdenDelServicio, ordenParaDueno, ordenParaEquipo } from "../dominio/obra/orden-vista";
@@ -27,6 +39,9 @@ import { errores, json } from "./ayuda";
 
 export const orden = nuevoRouter();
 
+const paramsOrden = z.object({
+  numero: z.string().trim().min(1).max(30).meta({ description: "El número de la orden en Odoo («S00047»)." }),
+});
 const paramsServicio = z.object({ id: Id.meta({ description: "El id del servicio." }) });
 const cuerpo = <T extends z.ZodType>(schema: T) => ({ content: { "application/json": { schema } }, required: true as const });
 
@@ -128,7 +143,7 @@ orden.openapi(
 );
 
 // ---------------------------------------------------------------------------
-// Repartir: las órdenes vivas sin servicio
+// «Entró» del tablero: los presupuestos enviados y las órdenes confirmadas sin servicio
 // ---------------------------------------------------------------------------
 
 orden.openapi(
@@ -138,12 +153,29 @@ orden.openapi(
     tags: ["Orden de Odoo"],
     summary: "Presupuestos y órdenes de Odoo sin servicio",
     description:
-      "Solo el equipo. Los presupuestos y órdenes de Odoo que siguen vivos (ni cancelados ni facturados enteros) y no están enlazados a ningún servicio, de la más nueva a la más vieja. Cada una trae las propiedades cuya cuenta analítica o ROL calza con alguna de sus cuentas, con sus servicios abiertos: el equipo elige y la enlaza pasando por Revisar. Si Odoo no responde, responde igual (200) con `items` vacío y el mensaje en `odooError`.",
+      "Solo el equipo. Los presupuestos enviados y las órdenes confirmadas de Odoo que siguen vivos (ni facturados enteros) y no están enlazados a ningún servicio (los borradores no entran: ADR 0019), de la más nueva a la más vieja. Cada una trae las propiedades cuya cuenta analítica o ROL calza con alguna de sus cuentas, con sus servicios abiertos: el equipo elige y la enlaza pasando por Revisar. Si Odoo no responde, responde igual (200) con `items` vacío y el mensaje en `odooError`.",
     responses: { 200: json(OrdenesSinEnlazar, "Las órdenes sin servicio."), ...errores(401, 403) },
   }),
   async (c) => {
     const quien = c.get("quien");
     exigirEquipo(quien);
     return c.json(await ordenesSinEnlazar(c.get("dep").odoo, quien), 200);
+  },
+);
+
+orden.openapi(
+  createRoute({
+    method: "post",
+    path: "/odoo/ordenes/{numero}/abrir",
+    tags: ["Orden de Odoo"],
+    summary: "Abrir un servicio desde una orden de Odoo",
+    description:
+      "Solo el equipo. Abre un servicio en la propiedad elegida y le enlaza la orden en un solo paso, así el presupuesto sale de «Entró» al instante: un presupuesto de Odoo es un servicio, con sus líneas adentro. Lee la orden de Odoo ahora mismo. El tipo es el del cuerpo o, si se omite, el sugerido por las líneas de la orden (`tipoSugerido` en la bandeja); si no hay ninguno, 400 «Elige el tipo de servicio.». El servicio del catálogo se elige solo: en una obra, «RR-0»; en los demás tipos, el de la línea con más plata que exista en el catálogo o, si no, el general de la familia («NV-0»). Crea el servicio (sin responsable), la orden con su estado y facturación, sus líneas y, si la propiedad no tenía y la orden trae una sola, su cuenta analítica; todo o nada. Una orden cancelada, o ya enlazada a otro servicio (también si dos personas la abren a la vez), responde 409. Odoo solo se lee.",
+    request: { params: paramsOrden, body: cuerpo(OrdenAbrir) },
+    responses: { 201: json(OrdenAbierta, "El servicio abierto, con la orden enlazada."), ...errores(400, 401, 403, 404, 409, 502) },
+  }),
+  async (c) => {
+    const { numero } = c.req.valid("param");
+    return c.json(await abrirDesdeOrden(c.get("dep").odoo, c.get("quien"), numero, c.req.valid("json")), 201);
   },
 );

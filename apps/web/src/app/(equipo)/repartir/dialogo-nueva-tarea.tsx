@@ -12,7 +12,7 @@ import { Dialogo, DialogoCerrar, DialogoContenido, DialogoDisparador, DialogoPie
 import { Select } from "@/componentes/ui/select";
 import { useFormulario } from "@/lib/usar-formulario";
 import { crearTarea } from "./acciones";
-import { OpcionesDePersonas } from "./opciones-de-personas";
+import { OpcionesDePersonas } from "@/componentes/tablero/opciones-de-personas";
 
 export function DialogoNuevaTarea({
   servicios,

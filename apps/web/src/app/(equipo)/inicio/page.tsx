@@ -24,8 +24,8 @@ export default async function Pagina() {
   return (
     <div className="flex flex-col gap-4">
       <EncabezadoDePagina titulo={nombre ? `Hola, ${nombre}` : "Inicio"} subtitulo={fecha}>
-        <Link href="/repartir" className={estiloBoton({ variante: "contorno" })}>
-          Repartir
+        <Link href="/servicios" className={estiloBoton({ variante: "contorno" })}>
+          Ver el tablero
         </Link>
       </EncabezadoDePagina>
 

@@ -64,11 +64,21 @@ async function pedirAbiertos(): Promise<{ items: ServiciosTableroItems | null; e
   try {
     const respuesta = await pedir<ServiciosRespuesta>("/v1/servicios", { consulta: { vista: "tablero" } });
     if (respuesta.vista !== "tablero") throw new Error(`Anotar esperaba la vista «tablero» y llegó «${respuesta.vista}».`);
-    return { items: [...respuesta.nuevo, ...respuesta.nosToca, ...respuesta.esperando, ...respuesta.porEntregar], error: null };
+    return {
+      items: [
+        ...respuesta.entro,
+        ...respuesta.sinResponsable,
+        ...respuesta.sinProximaTarea,
+        ...respuesta.enMarcha,
+        ...respuesta.esperando,
+        ...respuesta.paraCerrar,
+      ],
+      error: null,
+    };
   } catch (error) {
     if (error instanceof ErrorDeApi) return { items: null, error: error.mensaje };
     throw error;
   }
 }
 
-type ServiciosTableroItems = Extract<ServiciosRespuesta, { vista: "tablero" }>["nuevo"];
+type ServiciosTableroItems = Extract<ServiciosRespuesta, { vista: "tablero" }>["enMarcha"];

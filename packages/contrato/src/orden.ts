@@ -10,7 +10,7 @@
 // leer. El portal nunca escribe en Odoo: solo lee.
 import { z } from "zod";
 import { FechaHoraISO, FechaISO, Id, Monto } from "./comun";
-import { ServicioTipo } from "./trabajo";
+import { ServicioTipo, Tarea, TrabajoPersona } from "./trabajo";
 
 // ---------------------------------------------------------------------------
 // Piezas que se repiten
@@ -101,6 +101,15 @@ export type OrdenDesenlazada = z.infer<typeof OrdenDesenlazada>;
 // La orden de un servicio (GET /v1/servicios/{id}/orden)
 // ---------------------------------------------------------------------------
 
+const TareaDeLinea = z
+  .object({
+    id: Id,
+    que: z.string(),
+    responsable: TrabajoPersona.nullable().meta({ description: "Quién la hace; null si no la lleva nadie." }),
+    vence: FechaISO.nullable(),
+  })
+  .meta({ id: "TareaDeLinea", description: "La tarea abierta de una línea de la orden." });
+
 const LineaOrdenEquipo = z
   .object({
     id: Id,
@@ -111,6 +120,9 @@ const LineaOrdenEquipo = z
     unidad: z.string().nullable(),
     precio: Monto.nullable().meta({ description: "Lo que se le cobra al dueño por la línea entera (sin impuesto)." }),
     quitadaEnOdoo: z.boolean().meta({ description: "Odoo ya no trae esta línea." }),
+    tarea: TareaDeLinea.nullable().meta({
+      description: "La tarea abierta de esta línea, si la hay. Una línea con tarea abierta no se ofrece de nuevo como tarea.",
+    }),
   })
   .meta({ id: "LineaOrdenEquipo" });
 
@@ -165,7 +177,39 @@ export const OrdenDelServicio = z
 export type OrdenDelServicio = z.infer<typeof OrdenDelServicio>;
 
 // ---------------------------------------------------------------------------
-// Las órdenes vivas sin servicio (GET /v1/odoo/ordenes-sin-enlazar, para Repartir)
+// Tareas desde las líneas (POST /v1/servicios/{id}/tareas/desde-orden)
+// ---------------------------------------------------------------------------
+
+export const TareaDesdeOrden = z
+  .object({
+    partidaId: Id.meta({ description: "La línea de la orden de este servicio que se vuelve tarea." }),
+    responsableId: Id.nullable()
+      .optional()
+      .meta({ description: "Una persona del equipo. Sin valor, el responsable del servicio; null, sin responsable." }),
+    vence: FechaISO.nullable().optional(),
+  })
+  .meta({ id: "TareaDesdeOrden" });
+export type TareaDesdeOrden = z.infer<typeof TareaDesdeOrden>;
+
+export const TareasDesdeOrden = z
+  .object({
+    tareas: z
+      .array(TareaDesdeOrden)
+      .min(1, "Elige al menos una línea.")
+      .max(50, "Máximo 50 líneas a la vez."),
+  })
+  .meta({
+    id: "TareasDesdeOrden",
+    description: "Líneas de la orden que se vuelven tareas. Todas o ninguna. El texto de cada tarea es el de su línea.",
+  });
+export type TareasDesdeOrden = z.infer<typeof TareasDesdeOrden>;
+
+export const TareasCreadas = z.object({ tareas: z.array(Tarea) }).meta({ id: "TareasCreadas", description: "Las tareas creadas, en el orden en que se pidieron." });
+export type TareasCreadas = z.infer<typeof TareasCreadas>;
+
+// ---------------------------------------------------------------------------
+// Los presupuestos enviados y las órdenes confirmadas sin servicio (GET /v1/odoo/ordenes-sin-enlazar,
+// para la columna «Entró» del tablero; ADR 0019)
 // ---------------------------------------------------------------------------
 
 const ServicioAbiertoDeLaPropiedad = z
@@ -192,6 +236,14 @@ export const OrdenSinEnlazar = z
     total: Monto,
     lineas: z.array(z.string()).meta({ description: "Las líneas de trabajo, como «SC-600 Comisión por servicio de corretaje», para reconocerla." }),
     cuentasAnaliticas: z.array(z.string()),
+    tipoSugerido: ServicioTipo.nullable().meta({
+      description:
+        "De qué tipo de servicio parece la orden, según el código de sus líneas: gana el tipo que suma más (RR obra, ADMP administración, NV venta, IRP inspección, ET evaluación, y la comisión de corretaje SC-600, que en el catálogo es de arriendo, cuenta como arriendo). Por ahora suma líneas, no plata: la lectura de Odoo de esta lista no trae el subtotal de cada línea. null si ninguna línea dice nada. Es una sugerencia: el equipo puede elegir otro de `tiposPosibles`.",
+    }),
+    tiposPosibles: z.array(ServicioTipo).meta({
+      description:
+        "Los tipos de servicio que calzan con lo que trae la orden, el sugerido primero. Si ninguna línea dice nada, son todos los tipos.",
+    }),
     propiedades: z
       .array(PropiedadSugerida)
       .meta({ description: "Las propiedades cuya cuenta analítica o rol calza con la de la orden (puede ser más de una, o ninguna). El equipo elige." }),
@@ -212,3 +264,29 @@ export const OrdenesSinEnlazar = z
   })
   .meta({ id: "OrdenesSinEnlazar" });
 export type OrdenesSinEnlazar = z.infer<typeof OrdenesSinEnlazar>;
+
+// ---------------------------------------------------------------------------
+// Abrir el servicio y enlazarle la orden de una vez (POST /v1/odoo/ordenes/{numero}/abrir)
+// ---------------------------------------------------------------------------
+
+export const OrdenAbrir = z
+  .object({
+    propiedadId: Id.meta({ description: "La propiedad donde se abre el servicio." }),
+    tipo: ServicioTipo.optional().meta({
+      description:
+        "El tipo de servicio que se abre. Si se omite se usa el sugerido por las líneas de la orden (`tipoSugerido`); si la orden no sugiere ninguno, hay que mandarlo.",
+    }),
+  })
+  .meta({
+    id: "OrdenAbrir",
+    description: "Abrir un servicio en una propiedad y enlazarle esta orden de Odoo en el mismo paso.",
+  });
+export type OrdenAbrir = z.infer<typeof OrdenAbrir>;
+
+export const OrdenAbierta = z
+  .object({
+    servicioId: Id.meta({ description: "El servicio recién abierto, ya con la orden enlazada." }),
+    mensaje: z.string().meta({ description: "Para mostrar: qué se abrió y con qué orden («Obra abierta en Agustinas 715 con la orden S00076 (5 líneas).»)." }),
+  })
+  .meta({ id: "OrdenAbierta", description: "El servicio abierto desde una orden de Odoo." });
+export type OrdenAbierta = z.infer<typeof OrdenAbierta>;

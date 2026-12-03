@@ -17,7 +17,7 @@ import type {
   TareaDelTableroDeBase,
 } from "./selecciones";
 import { esNuevo } from "./tablero";
-import { proximaTarea } from "./tareas";
+import { porVencimiento, proximaTarea } from "./tareas";
 
 // Las listas del contrato tienen que calzar exacto con los enums de la base: si alguien agrega un
 // valor en un lado y no en el otro, `npm run tipos` falla aquí.
@@ -118,12 +118,22 @@ export function filaParaEquipo(s: FilaDeServicio, hoy: Date, cliente: NombreDeCl
 // «por revisar» y «por confirmar», que un dueño o una llave nunca deben ver. Por eso no hay una
 // versión «…Dueno» de esta función.
 export function itemDelTablero(
-  s: FilaDeServicio,
+  // `orden`: la de Odoo enlazada, para mostrar su número en la tarjeta (solo la pide el tablero).
+  s: FilaDeServicio & { orden?: { numero: string } | null },
   hoy: Date,
   cliente: NombreDeCliente,
   tareas: readonly TareaDelTableroDeBase[],
+  pedido: PedidoDeBase | null = null,
 ): contrato.ServicioTableroItem {
-  const proxima = proximaTarea(tareas, hoy);
+  // «Revisar y repartir» no es trabajo del servicio: no se cuenta ni es la próxima tarea.
+  const delServicio = tareas.filter((t) => !t.esRevision);
+  // La próxima es la que vence primero (la regla de proximaTarea, que da el «atrasada»); se busca
+  // aquí la tarea misma para mostrar quién la hace.
+  const pendientes = delServicio
+    .filter((t) => t.hechaEl === null)
+    .sort((a, b) => porVencimiento(a, b) || a.createdAt.getTime() - b.createdAt.getTime());
+  const primera = pendientes[0];
+  const proxima = primera ? proximaTarea([primera], hoy) : null;
   return {
     id: s.id,
     tipo: s.tipo,
@@ -134,10 +144,18 @@ export function itemDelTablero(
     esperando: esperandoDe(s, hoy),
     porRevisar: s.porRevisar,
     porConfirmar: s.porConfirmar,
-    tareasPendientes: tareas.filter((t) => t.hechaEl === null).length,
+    tareasPendientes: delServicio.filter((t) => t.hechaEl === null).length,
     proximaTarea: proxima
-      ? { que: proxima.que, vence: proxima.vence ? aFechaISO(proxima.vence) : null, atrasada: proxima.atrasada }
+      ? {
+          que: proxima.que,
+          vence: proxima.vence ? aFechaISO(proxima.vence) : null,
+          atrasada: proxima.atrasada,
+          responsable: persona(primera?.responsable ?? null),
+        }
       : null,
+    // Solo el pedido que falta aceptar o rechazar: en la tarjeta de «Entró» se resuelve ahí mismo.
+    pedido: s.porRevisar && pedido && pedido.estado === "NUEVA" ? pedidoParaEquipo(pedido, cliente) : null,
+    numeroOrden: s.orden?.numero ?? null,
     abiertoEl: aFechaISO(s.abiertoEl),
   };
 }
@@ -171,7 +189,7 @@ export function servicioParaEquipo(
     motivoCierre: s.motivoCierre,
     porRevisar: s.porRevisar,
     porConfirmar: s.porConfirmar,
-    // La misma regla que la columna «Nuevo» del tablero; uno cerrado ya no está en el tablero.
+    // La misma regla que «Entró» y «Sin responsable» del tablero; uno cerrado ya no está en el tablero.
     nuevo:
       s.estado === "ABIERTO" &&
       esNuevo({ porRevisar: s.porRevisar, porConfirmar: s.porConfirmar, sinResponsable: s.responsable === null }),
