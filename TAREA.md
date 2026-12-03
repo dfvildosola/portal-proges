@@ -22,7 +22,7 @@
 - SC-600 se llama «Comision por servicio de corretaje arriendo»: sugiere Arriendo (Venta queda posible), y un arriendo abierto desde ella lleva SC-600 como servicio del catálogo.
 - Dos «Enlazar a» iguales en una propiedad con dos servicios del mismo tipo: llevan el nombre del catálogo.
 - Quedó sin uso el `?orden=` de la ficha: se sacó.
-- No se muestra el mensaje «Obra abierta en…»: se descarta. La tarjeta se mueve sola de columna, y mostrarlo pediría avisos flotantes, que el portal no tiene.
+- No se muestra el mensaje «Obra abierta en…»: lo descarté, y Diego lo encontró al probar («cuando puse abrir servicio desapareció la tarjeta S00053»): se había ido al final de «Sin responsable». Arreglado sin avisos flotantes: al abrir, enlazar o aceptar un pedido, el tablero vuelve con `?nuevo=<id>`, marca la tarjeta con «Quedó aquí» y la trae a la vista, también en el celular mientras carga lo de Odoo.
 - Crear la propiedad desde Odoo cuando no existe quedó en el plan «La propiedad con rol», versión 2 (Diego: «b dentro de propiedad con rol»).
 
 **Lo que encontró `/code-review high` y cómo quedó** (arreglado por dos subagentes en Sonnet, API y web a la vez):

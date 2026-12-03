@@ -65,11 +65,14 @@ export function TableroDeServicios({
   personas,
   catalogo,
   odoo,
+  resaltado,
 }: {
   tablero: ServiciosTablero;
   personas: EquipoPersona[];
   catalogo: CatalogoServicio[];
   odoo: ReactNode;
+  /** El id del servicio que se acaba de abrir, enlazar o aceptar (`?nuevo=`): su tarjeta se marca. */
+  resaltado?: string;
 }) {
   return (
     <div className="flex flex-col gap-5 sm:flex-row sm:snap-x sm:snap-mandatory sm:items-start sm:gap-2 sm:overflow-x-auto sm:pb-2 xl:snap-none xl:overflow-x-visible xl:pb-0">
@@ -106,7 +109,13 @@ export function TableroDeServicios({
               <ul className="flex flex-col gap-2">
                 {servicios.map((s) => (
                   <li key={s.id}>
-                    <TarjetaDeServicio servicio={s} columna={columna.clave} personas={personas} catalogo={catalogo} />
+                    <TarjetaDeServicio
+                      servicio={s}
+                      columna={columna.clave}
+                      personas={personas}
+                      catalogo={catalogo}
+                      resaltada={s.id === resaltado}
+                    />
                   </li>
                 ))}
               </ul>

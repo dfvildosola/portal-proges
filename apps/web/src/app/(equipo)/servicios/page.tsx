@@ -61,6 +61,9 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<C
     responsable: filtro(consulta, "responsable"),
   };
   const hayFiltro = Object.values(filtros).some(Boolean);
+  // `?nuevo=<id>`: el servicio que se acaba de abrir, enlazar o aceptar. Su tarjeta se marca y se
+  // trae a la vista, para que se vea adónde se fue (no es un filtro).
+  const nuevo = filtro(consulta, "nuevo");
 
   // Sin filtros, un solo pedido sirve para el tablero y para las opciones de cliente. Con filtros,
   // las opciones salen del tablero completo (si no, al filtrar un cliente desaparecerían los demás).
@@ -84,13 +87,15 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<C
         titulo="Servicios"
         subtitulo={`${total} ${total === 1 ? "servicio abierto" : "servicios abiertos"}, de «Entró» a «Para cerrar»`}
       >
-        <DialogoAbrirServicio propiedades={propiedades.items} catalogo={catalogo.items} personas={personas} />
+        {/* La `key` lo vuelve a montar (cerrado) cuando se llega con un servicio nuevo. */}
+        <DialogoAbrirServicio key={nuevo ?? ""} propiedades={propiedades.items} catalogo={catalogo.items} personas={personas} />
       </EncabezadoDePagina>
       <FiltrosDelTablero clientes={opcionesDeCliente} personas={personas.map((p) => ({ id: p.id, nombre: p.nombre }))} />
       <TableroDeServicios
         tablero={tablero}
         personas={personas}
         catalogo={catalogo.items}
+        resaltado={nuevo}
         odoo={
           hayFiltro ? (
             <p className="text-xs text-soft">Con filtros, los presupuestos de Odoo no se muestran.</p>

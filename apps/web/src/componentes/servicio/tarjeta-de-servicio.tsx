@@ -18,6 +18,7 @@ import { ETIQUETA_TIPO_SERVICIO } from "@/lib/etiquetas";
 import { diaChile, haceCuanto } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 import { AccionesDeTarjeta } from "./acciones-de-tarjeta";
+import { IrALaTarjeta } from "./ir-a-la-tarjeta";
 
 export type ColumnaDelTablero = keyof Omit<ServiciosTablero, "vista">;
 
@@ -97,16 +98,27 @@ export function TarjetaDeServicio({
   columna,
   personas,
   catalogo,
+  resaltada = false,
 }: {
   servicio: ServicioTableroItem;
   columna: ColumnaDelTablero;
   personas: EquipoPersona[];
   catalogo: CatalogoServicio[];
+  /** La que se acaba de abrir, enlazar o aceptar: se marca y se trae a la vista. */
+  resaltada?: boolean;
 }) {
   // Cada servicio sale una sola vez en el tablero, así que su id basta para que este no se repita.
   const tituloId = `tarjeta-${servicio.id}`;
   return (
-    <Tarjeta tono="item" className="relative gap-1 bg-card hover:border-ink">
+    <Tarjeta tono="item" className={cn("relative gap-1 bg-card hover:border-ink", resaltada && "border-ok ring-2 ring-ok/30")}>
+      {resaltada && (
+        <>
+          <Insignia tono="ok" className="self-start">
+            Quedó aquí
+          </Insignia>
+          <IrALaTarjeta idDelTitulo={tituloId} />
+        </>
+      )}
       {/* El foco se ve como un anillo alrededor de toda la tarjeta (el ::after que la cubre). */}
       <Link
         id={tituloId}
