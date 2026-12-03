@@ -1,9 +1,38 @@
 # TAREA: el tablero del proceso
 
-- **Estado:** plan v1, para aprobar. Sin código todavía.
+- **Estado:** plan v1 aprobado por Diego el 2026-12-03, con workflow.
 - **Página:** https://claude.ai/artifact/WrMEjXh8ksT4Qn7rfJTW49 (versión 1)
-- **Respuesta de Diego:** (se pega aquí al aprobar)
-- **Paso siguiente:** Diego marca las decisiones y los supuestos en la página y pega su respuesta.
+- **Piezas:** ⏳ A · ◻️ B · ◻️ C · ◻️ D · ◻️ ADR y docs (coordinador)
+- **Paso siguiente:** correr el workflow (ola 1: A; ola 2: B y C; ola 3: D).
+
+**Respuesta de Diego, tal cual:**
+
+```
+ok, con workflow
+Plan: tablero del proceso, versión 1
+
+Decisiones:
+- ¿Qué presupuestos de Odoo entran a «Entró»? Enviados y confirmados
+- ¿Qué pasa con el Inicio? Se queda, contando con las columnas nuevas
+
+Supuestos que no son así:
+- ninguno marcado
+
+Supuestos que no sé:
+- ninguno marcado
+
+Supuestos sin revisar: 5 de 5
+```
+
+Y agregó: «La idea es que el KANBAN sea sencillo y directo. sin muchas cosas q lo bloqueen.»
+
+**Lo que eso cambia, decidido por el coordinador al aprobar** (ninguna decisión del plan cambia):
+
+- **Regla de diseño para toda pieza.** Cada tarjeta lleva un título, una línea de contexto y una acción principal, a un toque. No lleva diálogos de confirmación ni validaciones que no protejan datos.
+- **Elegir responsable a un servicio «por confirmar» también lo confirma.** Hoy son dos pasos («Confirmar» y elegir responsable). Tomar el servicio ya dice que es real.
+- **Aceptar o rechazar un pedido se hace en la misma tarjeta de «Entró».** Ya no se manda a Repartir.
+- **Las tareas «Revisar y repartir» (`esRevision`) no cuentan para las columnas.** Si contaran, un pedido recién aceptado caería en «Para cerrar».
+- **Supuestos:** Diego no marcó ninguno, así que se dan por ciertos.
 
 ## Por qué
 
@@ -100,7 +129,7 @@ No aplica: no hay permisos nuevos. Todo es del equipo, con los permisos de hoy. 
 
 ## 8. Piezas y orden
 
-Tres olas: A; después B y C a la vez; después D. El ADR y los documentos los escribe el coordinador durante la ola 1.
+Tres olas: A; después B y C a la vez; después D. Cada pieza verifica solo su parte del repo (B y C corren juntas), y el coordinador corre `npm run verificar` completo después de cada ola. El ADR y los documentos los escribe el coordinador durante la ola 1.
 
 - **A. API: el tablero del proceso** (Sonnet).
   - Archivos:
@@ -109,7 +138,7 @@ Tres olas: A; después B y C a la vez; después D. El ADR y los documentos los e
     - `apps/api/src/dominio/obra/orden-sin-enlazar.ts` (el filtro de d1).
     - `packages/contrato/src/trabajo.ts`: las seis columnas, la próxima tarea con su responsable y el pedido en la tarjeta.
     - Las pruebas: `apps/api/test/tablero.test.ts` y el nuevo `tablero-proceso.test.ts`.
-  - Verificación: `npm run tipos && npm run lint && npm run prueba -w @proges/api && npm run largo`.
+  - Verificación: `npm run tipos -w @proges/contrato -w @proges/api && npm run lint -w @proges/contrato -w @proges/api && npm run prueba -w @proges/api && npm run largo`. Solo la API y el contrato, porque la web se arregla en C.
 - **B. API: tareas desde la orden y «De mis servicios»** (Sonnet). Depende de A, porque comparten `contrato/trabajo.ts`.
   - Archivos:
     - `apps/api/src/rutas/tareas.ts`.
@@ -117,20 +146,20 @@ Tres olas: A; después B y C a la vez; después D. El ADR y los documentos los e
     - `apps/api/src/dominio/obra/orden-vista.ts`.
     - `packages/contrato/src/trabajo.ts` (`TareasHoy` y el lote) y `packages/contrato/src/orden.ts` (la tarea de cada línea).
     - Las pruebas nuevas `hoy-servicios.test.ts` y `orden-tareas.test.ts`.
-  - Verificación: la misma de A.
+  - Verificación: `npm run tipos -w @proges/contrato -w @proges/api && npm run lint -w @proges/contrato -w @proges/api && npm run prueba -w @proges/api && npm run largo`.
 - **C. Web: tablero, Repartir, Inicio y menús** (Sonnet). Depende de A.
   - Archivos:
     - `apps/web/src/componentes/servicio/`: `tablero-de-servicios.tsx`, `tarjeta-de-servicio.tsx` y `acciones-de-tarjeta.tsx`.
     - La columna «Entró», con las piezas de Repartir movidas a `componentes/tablero/`.
     - Las páginas en `app/(equipo)/`: `servicios/page.tsx`, `repartir/page.tsx`, `anotar/page.tsx` e `inicio/*`.
     - `componentes/layout/menu-lateral.tsx`.
-  - Verificación: `npm run verificar`, y el coordinador lo prueba en el navegador.
+  - Verificación: `npm run tipos -w @proges/web && npm run lint -w @proges/web && npm run build -w @proges/web && npm run largo`. El coordinador lo prueba en el navegador.
 - **D. Web: «De mis servicios» y tareas desde las líneas** (Sonnet). Depende de B y C.
   - Archivos:
     - `app/(equipo)/hoy/page.tsx` y `componentes/tareas/*`.
     - `componentes/orden/presupuesto-odoo.tsx` y uno nuevo, `componentes/orden/tareas-desde-lineas.tsx`.
     - La acción en `componentes/obra/acciones.ts`.
-  - Verificación: `npm run verificar` y el navegador.
+  - Verificación: `npm run tipos -w @proges/web && npm run lint -w @proges/web && npm run build -w @proges/web && npm run largo`, y el navegador.
 
 ## 9. Riesgos
 
