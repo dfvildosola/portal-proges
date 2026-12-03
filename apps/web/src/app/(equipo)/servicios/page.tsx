@@ -96,7 +96,7 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<C
             <p className="text-xs text-soft">Con filtros, los presupuestos de Odoo no se muestran.</p>
           ) : (
             <Suspense fallback={<p className="text-xs text-soft">Cargando presupuestos de Odoo…</p>}>
-              <PresupuestosSinServicio propiedades={propiedades.items} catalogo={catalogo.items} personas={personas} />
+              <PresupuestosSinServicio propiedades={propiedades.items} />
             </Suspense>
           )
         }

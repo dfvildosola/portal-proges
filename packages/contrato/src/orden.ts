@@ -236,6 +236,14 @@ export const OrdenSinEnlazar = z
     total: Monto,
     lineas: z.array(z.string()).meta({ description: "Las líneas de trabajo, como «SC-600 Comisión por servicio de corretaje», para reconocerla." }),
     cuentasAnaliticas: z.array(z.string()),
+    tipoSugerido: ServicioTipo.nullable().meta({
+      description:
+        "De qué tipo de servicio parece la orden, según el código de sus líneas: gana el tipo que suma más (RR obra, ADMP administración, NV venta, IRP inspección, ET evaluación, y la comisión de corretaje SC-600, que en el catálogo es de arriendo, cuenta como arriendo). Por ahora suma líneas, no plata: la lectura de Odoo de esta lista no trae el subtotal de cada línea. null si ninguna línea dice nada. Es una sugerencia: el equipo puede elegir otro de `tiposPosibles`.",
+    }),
+    tiposPosibles: z.array(ServicioTipo).meta({
+      description:
+        "Los tipos de servicio que calzan con lo que trae la orden, el sugerido primero. Si ninguna línea dice nada, son todos los tipos.",
+    }),
     propiedades: z
       .array(PropiedadSugerida)
       .meta({ description: "Las propiedades cuya cuenta analítica o rol calza con la de la orden (puede ser más de una, o ninguna). El equipo elige." }),
@@ -256,3 +264,29 @@ export const OrdenesSinEnlazar = z
   })
   .meta({ id: "OrdenesSinEnlazar" });
 export type OrdenesSinEnlazar = z.infer<typeof OrdenesSinEnlazar>;
+
+// ---------------------------------------------------------------------------
+// Abrir el servicio y enlazarle la orden de una vez (POST /v1/odoo/ordenes/{numero}/abrir)
+// ---------------------------------------------------------------------------
+
+export const OrdenAbrir = z
+  .object({
+    propiedadId: Id.meta({ description: "La propiedad donde se abre el servicio." }),
+    tipo: ServicioTipo.optional().meta({
+      description:
+        "El tipo de servicio que se abre. Si se omite se usa el sugerido por las líneas de la orden (`tipoSugerido`); si la orden no sugiere ninguno, hay que mandarlo.",
+    }),
+  })
+  .meta({
+    id: "OrdenAbrir",
+    description: "Abrir un servicio en una propiedad y enlazarle esta orden de Odoo en el mismo paso.",
+  });
+export type OrdenAbrir = z.infer<typeof OrdenAbrir>;
+
+export const OrdenAbierta = z
+  .object({
+    servicioId: Id.meta({ description: "El servicio recién abierto, ya con la orden enlazada." }),
+    mensaje: z.string().meta({ description: "Para mostrar: qué se abrió y con qué orden («Obra abierta en Agustinas 715 con la orden S00076 (5 líneas).»)." }),
+  })
+  .meta({ id: "OrdenAbierta", description: "El servicio abierto desde una orden de Odoo." });
+export type OrdenAbierta = z.infer<typeof OrdenAbierta>;

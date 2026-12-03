@@ -1,8 +1,8 @@
 "use client";
 // «Abrir servicio»: para un servicio que no vino de un pedido (llamó alguien, se acordó en
 // persona). Se elige la propiedad, el servicio del catálogo, quién lo lleva y una nota.
-// Desde un presupuesto de Odoo sin servicio (ADR 0018) llega con la propiedad ya elegida y el
-// número de la orden: al abrir, lleva a la ficha nueva para enlazarla.
+// Al abrir bien no navega: se cierra y el tablero muestra el servicio nuevo. Los presupuestos de
+// Odoo sin servicio no pasan por aquí: su tarjeta abre el servicio directo (abrir-desde-orden.tsx).
 import { useState } from "react";
 import { FolderPlus } from "lucide-react";
 import type { CatalogoServicio, EquipoPersona, PropiedadResumen } from "@proges/contrato";
@@ -21,18 +21,12 @@ export function DialogoAbrirServicio({
   propiedades,
   catalogo,
   personas,
-  propiedadInicial,
-  numeroOrden,
   variante = "contorno",
   tamano,
 }: {
   propiedades: Pick<PropiedadResumen, "id" | "direccion" | "comuna" | "clienteNombre">[];
   catalogo: CatalogoServicio[];
   personas: EquipoPersona[];
-  /** La propiedad que ya sale elegida (la que sugiere el presupuesto de Odoo). */
-  propiedadInicial?: string;
-  /** El número de la orden de Odoo: al abrir bien, se va a la ficha nueva a enlazarla. */
-  numeroOrden?: string;
   /** El aspecto del botón que abre el diálogo. */
   variante?: PropsDeBoton["variante"];
   tamano?: PropsDeBoton["tamano"];
@@ -49,16 +43,8 @@ export function DialogoAbrirServicio({
       <DialogoContenido>
         <DialogoTitulo>Abrir un servicio</DialogoTitulo>
         <form {...formProps} className="flex flex-col gap-3">
-          {numeroOrden && (
-            <>
-              <input type="hidden" name="numeroOrden" value={numeroOrden} />
-              <p className="text-sm text-soft">
-                Al abrirlo te llevamos a su ficha para enlazar el presupuesto <b className="font-mono">{numeroOrden}</b>.
-              </p>
-            </>
-          )}
           <CampoFormulario etiqueta="Propiedad" error={errorDe("propiedadId")}>
-            <Select name="propiedadId" defaultValue={propiedadInicial ?? ""} required>
+            <Select name="propiedadId" defaultValue="" required>
               <option value="" disabled>
                 Elige la propiedad…
               </option>

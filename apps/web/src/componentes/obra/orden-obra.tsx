@@ -14,13 +14,10 @@ export function OrdenObra({
   servicioId,
   orden,
   editable,
-  numeroInicial,
 }: {
   servicioId: string;
   orden: ObraEquipo["orden"];
   editable: boolean;
-  /** El número que viene de «Entró» del tablero (`?orden=S00086`), para dejarlo ya escrito en el formulario. */
-  numeroInicial?: string;
 }) {
   return (
     <Tarjeta>
@@ -30,7 +27,7 @@ export function OrdenObra({
       </TarjetaTitulo>
       {!orden ? (
         editable ? (
-          <FormularioOrden servicioId={servicioId} numeroInicial={numeroInicial} />
+          <FormularioOrden servicioId={servicioId} />
         ) : (
           <p className="text-sm text-soft">Este servicio no tiene una orden de Odoo enlazada.</p>
         )

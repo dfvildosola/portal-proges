@@ -37,17 +37,8 @@ function CargandoPanel() {
   );
 }
 
-export default async function Pagina({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ orden?: string | string[] }>;
-}) {
+export default async function Pagina({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  // `?orden=S00086` llega desde «Entró» del tablero: deja el número ya escrito en el formulario de la orden.
-  const { orden } = await searchParams;
-  const numeroInicial = (Array.isArray(orden) ? orden[0] : orden)?.trim() || undefined;
   const rutaId = encodeURIComponent(id);
   const [ficha, equipo] = await Promise.all([
     pedir<ServicioFicha>(`/v1/servicios/${rutaId}`),
@@ -110,7 +101,6 @@ export default async function Pagina({
               <PresupuestoOdoo
                 servicioId={ficha.id}
                 editable={editable}
-                numeroInicial={numeroInicial}
                 personas={personas}
                 responsableId={ficha.responsable?.id ?? null}
               />
@@ -125,7 +115,7 @@ export default async function Pagina({
           todo el ancho, debajo, y no apretadas en una columna. */}
       {esObra && (
         <Suspense fallback={<CargandoPanel />}>
-          <PanelObra servicioId={ficha.id} modo="equipo" numeroInicial={numeroInicial} />
+          <PanelObra servicioId={ficha.id} modo="equipo" />
         </Suspense>
       )}
       {tienePanelDeVenta && (

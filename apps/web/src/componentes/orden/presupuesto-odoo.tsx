@@ -34,15 +34,12 @@ function LineasDeLaOrden({ lineas }: { lineas: Orden["lineas"] }) {
 export async function PresupuestoOdoo({
   servicioId,
   editable,
-  numeroInicial,
   personas,
   responsableId,
 }: {
   servicioId: string;
   /** El servicio está abierto y ya repartido: se puede enlazar, actualizar. */
   editable: boolean;
-  /** El número que viene de «Entró» del tablero (`?orden=S00086`), para dejarlo ya escrito en el formulario. */
-  numeroInicial?: string;
   /** El equipo, para elegir a quién se le asigna cada tarea creada desde las líneas. */
   personas: EquipoPersona[];
   /** El responsable del servicio: la persona elegida de entrada al crear tareas. */
@@ -73,7 +70,7 @@ export async function PresupuestoOdoo({
       </TarjetaTitulo>
       {!orden ? (
         editable ? (
-          <FormularioOrden servicioId={servicioId} numeroInicial={numeroInicial} />
+          <FormularioOrden servicioId={servicioId} />
         ) : (
           <p className="text-sm text-soft">Este servicio no tiene un presupuesto de Odoo enlazado.</p>
         )

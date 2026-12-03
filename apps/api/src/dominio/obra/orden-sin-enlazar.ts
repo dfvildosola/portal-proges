@@ -19,6 +19,7 @@ import type { Odoo } from "../../integraciones/tipos";
 import { espaciosQueLee } from "../../permisos";
 import { aFechaISO, aMonto } from "../../util/al-contrato";
 import { calzaConAlguna, codigosDeCuentas, estadoDeOrden, facturacionDeOrden, monedaDeOrden } from "./orden-odoo";
+import { tipoDeOrden, type LineaParaTipo, type TipoDeOrden } from "./tipo-de-orden";
 
 // Lo de Odoo ya traducido a las palabras del portal.
 type OrdenSuelta = {
@@ -31,7 +32,19 @@ type OrdenSuelta = {
   total: contrato.Monto;
   lineas: string[];
   cuentasAnaliticas: string[];
-};
+} & TipoDeOrden;
+
+// Las líneas de una orden viva con su código y su plata, para sugerir el tipo de servicio. Si el
+// lector de Odoo trae la plata de cada línea (`plataPorLinea`), se usa. Si no, se saca el código
+// del texto de cada línea («RR-001 Cambio de piso») y todas pesan igual: gana la familia con más
+// líneas. Es menos fino, pero nunca deja la sugerencia en blanco.
+function lineasParaTipo(o: OrdenViva & { plataPorLinea?: LineaParaTipo[] }): LineaParaTipo[] {
+  if (o.plataPorLinea) return o.plataPorLinea;
+  return o.lineas.map((texto) => {
+    const primera = texto.split(" ")[0];
+    return { codigo: /^[A-Za-z]+-\d+$/.test(primera) ? primera : null, subtotal: 1 };
+  });
+}
 
 // De la más nueva a la más vieja; las sin fecha al final. A igual fecha, la de id mayor (la que
 // se creó después en Odoo) primero.
@@ -54,6 +67,7 @@ function traducir(o: OrdenViva): OrdenSuelta {
     total: aMonto(o.total, monedaDeOrden(o.moneda)),
     lineas: o.lineas,
     cuentasAnaliticas: codigosDeCuentas(o.cuentasAnaliticas),
+    ...tipoDeOrden(lineasParaTipo(o)),
   };
 }
 
@@ -161,6 +175,8 @@ export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contr
     total: o.total,
     lineas: o.lineas,
     cuentasAnaliticas: o.cuentasAnaliticas,
+    tipoSugerido: o.tipoSugerido,
+    tiposPosibles: o.tiposPosibles,
     propiedades: candidatas
       .filter((p) => calzaConAlguna(o.cuentasAnaliticas, p))
       .map((p) => ({

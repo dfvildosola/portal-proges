@@ -2,8 +2,28 @@
 
 - **Estado:** plan v1 aprobado por Diego el 2026-12-03, con workflow.
 - **Página:** https://claude.ai/artifact/WrMEjXh8ksT4Qn7rfJTW49 (versión 1 aprobada; versión 2 publicada el 2026-12-03 en estado de cierre)
-- **Piezas:** ✅ A · ✅ B · ✅ C · ✅ D (workflow wf_22c4ded8-ccc, ninguna fallada) · ✅ ADR 0019 y docs · ✅ `/code-review` (10 hallazgos, todos arreglados) · ⏳ cierre
-- **Paso siguiente:** Diego recorre la página en modo cierre y pega el resumen; después se borra este archivo y se mezcla a `main` (sin subir).
+- **Piezas:** ✅ A · ✅ B · ✅ C · ✅ D (workflow wf_22c4ded8-ccc, ninguna fallada) · ✅ ADR 0019 y docs · ✅ `/code-review` (10 hallazgos, todos arreglados) · ✅ ajuste E «abrir desde la orden» · ⏳ cierre
+- **Paso siguiente:** Diego recorre la página en modo cierre y pega el resumen; se borra este archivo y se mezcla a `main` (sin subir).
+
+**Ajuste E: abrir desde la orden** (mediano; cambia la decisión b del ADR 0018 para lo que entra por «Entró»). Diego, 2026-12-03, al ver el tablero: «nosotros debemos gestionar los servicios ofrecidos dentro de un presupuesto. si abro un servicio el presupuesto sigue ahí… No me gusta q cuando abro un servicio me lleve a la pagina del servicio. debería quedarme en la misma vista.» Se le mostró que 9 de los 10 presupuestos son reparaciones con decenas de líneas (S00047 trae 60), y respondió «a sí»: un presupuesto es un servicio con sus líneas adentro.
+
+- ✅ E1 API (Sonnet): `POST /v1/odoo/ordenes/{numero}/abrir` crea el servicio y enlaza la orden en una sola transacción; el tipo lo sugiere la plata de cada familia de códigos (RR → Obra, ADMP → Administración, SC-600 → Venta) y se puede cambiar. `ordenes-sin-enlazar` suma `tipoSugerido` y `tiposPosibles`.
+- ✅ E2 web (Sonnet): la tarjeta de Odoo en «Entró» abre de un toque con el tipo propuesto y se queda en el tablero; «Abrir servicio» de arriba también se queda.
+- ✅ ADR 0019 (punto 10) y ADR 0018 (la decisión b sigue: una orden, un servicio; lo nuevo es que se abren juntos).
+- Ajustes del coordinador al probarlo: «Enlazar a» solo se ofrece a servicios de un tipo que calza con el presupuesto (una reparación no se enlaza a la venta de la misma propiedad); el botón se parte en dos líneas en vez de cortarse.
+- Arreglo de pruebas: los archivos que corren a la vez se pisaban con el catálogo (un pedido tomaba la fila de prueba de otro archivo y su limpieza fallaba). `scripts/probar.mjs` deja un catálogo base fijo en `proges_test`.
+- Sin hacer: el tipo que sugiere «Entró» cuenta líneas en vez de sumar su plata, porque la lectura de Odoo de la bandeja no trae el subtotal y el subagente no tenía permiso para tocar `integraciones/odoo.ts`. Con los 10 presupuestos de hoy da lo mismo. Pregunta abierta a Diego.
+
+**Lo que encontró el `revisor` (Opus) y cómo quedó:**
+
+- Un toque equivocado no se deshace: no se le puede cambiar la propiedad a un servicio, una obra no se cancela y la orden solo se suelta si está cancelada en Odoo. **Decisión abierta de Diego.** Mientras, si Odoo no sugiere la propiedad, nada viene elegido.
+- El tipo sale de contar líneas, no de la plata: queda dicho en el contrato y en el ADR 0019; arreglarlo es la pregunta de arriba.
+- El servicio general «ET-0» no existe en el catálogo real: si no hay línea propia, se usa el general de la familia o, si no tiene, el primero por código (ET-100). La base de pruebas siembra los códigos reales.
+- SC-600 se llama «Comision por servicio de corretaje arriendo»: sugiere Arriendo (Venta queda posible), y un arriendo abierto desde ella lleva SC-600 como servicio del catálogo.
+- Dos «Enlazar a» iguales en una propiedad con dos servicios del mismo tipo: llevan el nombre del catálogo.
+- Quedó sin uso el `?orden=` de la ficha: se sacó.
+- No se muestra el mensaje «Obra abierta en…»: se descarta. La tarjeta se mueve sola de columna, y mostrarlo pediría avisos flotantes, que el portal no tiene.
+- Crear la propiedad desde Odoo cuando no existe quedó en el plan «La propiedad con rol», versión 2 (Diego: «b dentro de propiedad con rol»).
 
 **Lo que encontró `/code-review high` y cómo quedó** (arreglado por dos subagentes en Sonnet, API y web a la vez):
 

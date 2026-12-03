@@ -48,12 +48,21 @@ Al aprobar el plan, Diego agregó: «La idea es que el KANBAN sea sencillo y dir
 8. **«Repartir» queda solo con la semana de cada persona.** Lo demás que tenía pasó al tablero.
 9. **El Inicio se queda (d2)** y cuenta con las columnas nuevas: «nuevos» es lo que entró más lo que no tiene responsable.
 
+10. **Un presupuesto de Odoo se abre como un servicio, con sus líneas adentro, de un toque y sin salir del tablero** (ajuste del 2026-12-03, antes de mezclar).
+    - Diego, al ver el tablero: «nosotros debemos gestionar los servicios ofrecidos dentro de un presupuesto. si abro un servicio el presupuesto sigue ahí… No me gusta q cuando abro un servicio me lleve a la pagina del servicio». Antes, «Abrir servicio» creaba el servicio y mandaba a la ficha a revisar y enlazar la orden; mientras tanto el presupuesto seguía en «Entró».
+    - Ahora la tarjeta del presupuesto abre el servicio y le enlaza la orden en una sola operación de la base (todo o nada), y se queda en el tablero: la tarjeta pasa a «Sin responsable». «Enlazar a» un servicio que ya existe también se hace ahí mismo.
+    - **El tipo lo sugieren las líneas.** Cada línea cuenta para el tipo de su familia de códigos (RR → Obra, ADMP → Administración, NV → Venta, IRP → Inspección, ET → Evaluación, y la comisión SC-600, que en el catálogo es «de corretaje arriendo», → Arriendo); gana el tipo que más suma, y se puede cambiar en la tarjeta. Es como leer una cotización: si 58 de 60 ítems son de reparación, es una obra aunque traiga una coordinación. Por ahora la tarjeta cuenta líneas y no plata, porque la lectura de Odoo de «Entró» no trae el subtotal de cada línea; con los 10 presupuestos del 2026-12-03 da lo mismo.
+    - **Si Odoo no sugiere la propiedad, nada viene elegido**: abrir en la propiedad equivocada deja el presupuesto a la vista de otro dueño, y hoy no se deshace desde el portal.
+    - **Por qué no un servicio por línea:** 9 de los 10 presupuestos de «Entró» son reparaciones con decenas de líneas (el S00047 trae 60), que son las partidas de una sola obra. En los servicios que no son obra, cada línea se puede volver tarea (punto 6).
+    - Crear la propiedad desde la cuenta de Odoo cuando todavía no existe va en la tarea «La propiedad con rol».
+
 ## Alternativas descartadas
 
 - **Arrastrar tarjetas entre columnas**, como en Trello. Es intuitivo, pero la columna dejaría de decir la verdad: alguien puede dejar en «En marcha» un servicio que nadie está trabajando. Además, en el celular arrastrar es incómodo.
 - **Mostrar en «Entró» todos los presupuestos vivos, borradores incluidos (d1 a).** Eran 17 tarjetas, 7 de ellas borradores que quizás nunca se envíen.
 - **Reemplazar el Inicio por el tablero (d2 b).** Se decide cuando se vea el tablero en uso.
 - **Avisar por WhatsApp o correo cuando una tarea se atrasa.** Sigue la regla del ADR 0013: se ve al entrar.
+- **Un servicio por cada línea del presupuesto, o por cada familia de códigos.** Una reparación de 60 partidas serían 60 servicios; por familia, un presupuesto como el S00053 (comisión y aseo) quedaría partido en dos con la plata repartida. Diego eligió un presupuesto, un servicio (2026-12-03).
 - **Ofrecer las líneas como tareas también en una obra.** La obra ya sigue cada partida con su avance, y la recepción usa la tarea de la partida.
 
 ## Lo que queda fuera (y qué lo gatilla)

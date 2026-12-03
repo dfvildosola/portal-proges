@@ -59,6 +59,29 @@ if (migrar.status !== 0) {
   fallar(`Falló aplicar las migraciones en ${nombreBase}:\n${migrar.stdout}\n${migrar.stderr}`);
 }
 
+// 2b. Un catálogo base fijo, que ninguna prueba borra. Los archivos de prueba corren a la vez y
+//     comparten el catálogo de Proges: un pedido abre «el primer servicio activo del tipo», y sin
+//     esta base podía tomar la fila de prueba de OTRO archivo, que después no se podía borrar
+//     (la falla «violates RESTRICT … ServicioEnCurso_servicioId_fkey»). Estas filas van primero
+//     por código y nombre, así que los pedidos siempre caen en ellas.
+//     Son los códigos generales del catálogo real (ET no tiene «-0»: su primero es ET-100).
+const base = ["ET-100", "IRP-0", "NV-0", "RR-0", "ADMP-0"]
+  .map((codigo) => `('base_prueba_${codigo}', 'org_proges', '${codigo}', '${codigo.split("-")[0]}', 'Base de pruebas ${codigo}')`)
+  .join(", ");
+const sembrar = spawnSync(
+  "psql",
+  [
+    url.split("?")[0],
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    `INSERT INTO "Servicio" (id, "organizationId", codigo, familia, nombre) VALUES ${base} ON CONFLICT DO NOTHING`,
+  ],
+  { encoding: "utf8", env: process.env },
+);
+if (sembrar.error) fallar(`No se pudo correr psql: ${sembrar.error.message}`);
+if (sembrar.status !== 0) fallar(`No se pudo dejar el catálogo base en ${nombreBase}: ${sembrar.stderr.trim()}`);
+
 // 3. Las pruebas. Sin archivos, todas las de test/. --test-force-exit: al terminar, el proceso
 //    sale aunque queden conexiones a la base abiertas (si no, espera 10 segundos por archivo).
 const archivos = process.argv.slice(2);
