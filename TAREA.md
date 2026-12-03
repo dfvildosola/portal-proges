@@ -1,7 +1,7 @@
 # TAREA: el tablero del proceso
 
 - **Estado:** plan v1 aprobado por Diego el 2026-12-03, con workflow.
-- **Página:** https://claude.ai/artifact/WrMEjXh8ksT4Qn7rfJTW49 (versión 1)
+- **Página:** https://claude.ai/artifact/WrMEjXh8ksT4Qn7rfJTW49 (versión 1 aprobada; versión 2 publicada el 2026-12-03 en estado de cierre)
 - **Piezas:** ✅ A · ✅ B · ✅ C · ✅ D (workflow wf_22c4ded8-ccc, ninguna fallada) · ✅ ADR 0019 y docs · ✅ `/code-review` (10 hallazgos, todos arreglados) · ⏳ cierre
 - **Paso siguiente:** Diego recorre la página en modo cierre y pega el resumen; después se borra este archivo y se mezcla a `main` (sin subir).
 
