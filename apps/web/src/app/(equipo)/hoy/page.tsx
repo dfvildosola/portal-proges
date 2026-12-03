@@ -9,7 +9,7 @@ import { Vacio } from "@/componentes/comunes/vacio";
 import { estiloBoton } from "@/componentes/ui/boton";
 import { GrupoDeTareas } from "@/componentes/tareas/grupo-de-tareas";
 import { pedir, yo } from "@/lib/api";
-import { fechaConDia, hoyChile } from "@/lib/formato";
+import { fechaConDia } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Hoy" };
@@ -22,13 +22,11 @@ export default async function Pagina() {
   // Con vista=hoy la API siempre responde la forma «hoy»; si no, es un error de programación.
   if (respuesta.vista !== "hoy") throw new Error(`Hoy esperaba la vista «hoy» y llegó «${respuesta.vista}».`);
   const { atrasadas, hoy, manana, masAdelante } = respuesta;
-  // De mis servicios: las atrasadas (en rojo) arriba; dentro de cada mitad queda el orden de la API.
-  const hoyDia = hoyChile();
-  const esAtrasada = (t: { vence: string | null }) => t.vence !== null && t.vence < hoyDia;
-  const deMisServicios = [
-    ...respuesta.deMisServicios.filter(esAtrasada),
-    ...respuesta.deMisServicios.filter((t) => !esAtrasada(t)),
-  ];
+  // De mis servicios: la API las entrega con las que vencen antes primero (las atrasadas arriba).
+  // El rojo del grupo se decide con el «hoy» que manda la API, no con el reloj de la web.
+  const { deMisServicios } = respuesta;
+  const primera = deMisServicios[0]?.vence;
+  const hayAtrasadas = primera != null && primera < respuesta.fecha;
   const nombre = quien.tipo === "usuario" ? quien.usuario.nombre.split(" ")[0] : "";
   const total = atrasadas.length + hoy.length + manana.length;
 
@@ -57,7 +55,7 @@ export default async function Pagina() {
       <GrupoDeTareas
         titulo="De mis servicios"
         tareas={deMisServicios}
-        urgente={deMisServicios.some(esAtrasada)}
+        urgente={hayAtrasadas}
         mostrarResponsable
         mostrarFecha
       />

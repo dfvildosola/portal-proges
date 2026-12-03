@@ -2,8 +2,18 @@
 
 - **Estado:** plan v1 aprobado por Diego el 2026-12-03, con workflow.
 - **Página:** https://claude.ai/artifact/WrMEjXh8ksT4Qn7rfJTW49 (versión 1)
-- **Piezas:** ✅ A · ✅ B · ✅ C · ✅ D (workflow wf_22c4ded8-ccc, ninguna fallada) · ✅ ADR 0019 · ⏳ docs y cierre (coordinador)
-- **Paso siguiente:** `/code-review` de la branch, `docs/api.md` y `PENDIENTES.md`, cierre contra el plan y página en estado de cierre.
+- **Piezas:** ✅ A · ✅ B · ✅ C · ✅ D (workflow wf_22c4ded8-ccc, ninguna fallada) · ✅ ADR 0019 y docs · ✅ `/code-review` (10 hallazgos, todos arreglados) · ⏳ cierre
+- **Paso siguiente:** Diego recorre la página en modo cierre y pega el resumen; después se borra este archivo y se mezcla a `main` (sin subir).
+
+**Lo que encontró `/code-review high` y cómo quedó** (arreglado por dos subagentes en Sonnet, API y web a la vez):
+
+- Deshacer una tarea hecha podía dejar dos tareas abiertas en una línea: ahora bloquea la línea y responde 409.
+- La tarjeta de Odoo solo ofrecía el primer servicio de la primera propiedad: ahora ofrece cada servicio abierto de cada propiedad sugerida, y «Abrir servicio» siempre.
+- Un «por confirmar» que ya tenía responsable salía con el selector vacío: ahora trae la persona y «Confirmar».
+- «Sin responsable» y «Entró» perdieron el aviso de a quién se espera: vuelve.
+- Con filtros, «Entró» no muestra los presupuestos de Odoo y lo dice.
+- La API rechaza tareas de una orden cancelada; el responsable por defecto inactivo deja la tarea sin responsable; el aviso «No se muestran» ya no nombra borradores; el DELETE de «Revisar y repartir» ya no manda a «Pedidos»; «Hoy» ya no recalcula «atrasada» para ordenar «De mis servicios».
+- Queda como estaba: `FilaDeTarea` decide el rojo de «atrasada» con el reloj de la web, en todas las pantallas que la usan.
 
 **Ajustes del coordinador después del workflow** (ninguno cambia una decisión):
 

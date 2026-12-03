@@ -27,19 +27,32 @@ function Contexto({ servicio, columna }: { servicio: ServicioTableroItem; column
   switch (columna) {
     case "entro": {
       const pedido = servicio.pedido;
-      if (!pedido) return <span className="text-xs break-words text-soft">{DE_QUE_SE_TRATA(servicio)}</span>;
       return (
-        <span className="text-xs break-words text-soft">
-          <b className="font-semibold text-fg">{pedido.pedidoPor.nombre}</b> · {pedido.cliente.nombre} · {haceCuanto(diaChile(pedido.creadoEl))}
-          <span className="mt-0.5 line-clamp-3 block whitespace-pre-line">{pedido.descripcion}</span>
-        </span>
+        <>
+          {pedido ? (
+            <span className="text-xs break-words text-soft">
+              <b className="font-semibold text-fg">{pedido.pedidoPor.nombre}</b> · {pedido.cliente.nombre} · {haceCuanto(diaChile(pedido.creadoEl))}
+              <span className="mt-0.5 line-clamp-3 block whitespace-pre-line">{pedido.descripcion}</span>
+            </span>
+          ) : (
+            <span className="text-xs break-words text-soft">{DE_QUE_SE_TRATA(servicio)}</span>
+          )}
+          {servicio.esperando && <ChipEsperando esperando={servicio.esperando} />}
+        </>
       );
     }
     case "sinResponsable":
       return (
         <>
-          <span className="text-xs break-words text-soft">{DE_QUE_SE_TRATA(servicio)}</span>
-          {servicio.porConfirmar && <Insignia tono="warn">Por confirmar</Insignia>}
+          {servicio.responsable && servicio.porConfirmar ? (
+            <span className="text-xs break-words text-soft">Lo lleva {servicio.responsable.nombre} · falta confirmar</span>
+          ) : (
+            <>
+              <span className="text-xs break-words text-soft">{DE_QUE_SE_TRATA(servicio)}</span>
+              {servicio.porConfirmar && <Insignia tono="warn">Por confirmar</Insignia>}
+            </>
+          )}
+          {servicio.esperando && <ChipEsperando esperando={servicio.esperando} />}
         </>
       );
     case "sinProximaTarea":

@@ -40,6 +40,9 @@ apps/web/src/
     ui/                     piezas básicas (botón, campo, diálogo…)
     comunes/                piezas de Proges (Monto, Fecha, ChipEsperando…)
     layout/                 menú lateral, barra de abajo, cabecera
+    servicio/               el tablero del proceso (seis columnas, ADR 0019) y la ficha del servicio
+    tablero/                lo de la columna «Entró»: pedidos del dueño y presupuestos de Odoo sin servicio
+    orden/                  el presupuesto de Odoo de un servicio que no es obra, y sus líneas como tareas
     obra/panel-obra.tsx  venta/panel-venta.tsx    (provisorios; los reemplazan M y N)
 ```
 

@@ -447,6 +447,18 @@ describe("Repartir: las órdenes vivas sin servicio", () => {
     );
   });
 
+  test("el aviso solo nombra órdenes que se mostrarían: un borrador raro no se menciona", async () => {
+    vivas = [
+      viva(763_000_000 + unico, `OKA-${unico}`, "2026-11-10", []),
+      { ...viva(764_000_000 + unico, `BUS-${unico}`, "2026-11-11", []), estado: "draft", moneda: "USD" },
+      { ...viva(765_000_000 + unico, `ENU-${unico}`, "2026-11-12", []), estado: "sent", moneda: "USD" },
+    ];
+    const r = await e.pedir("equipo", "GET", "/v1/odoo/ordenes-sin-enlazar");
+    assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+    assert.deepEqual(r.cuerpo.items.map((o: { numero: string }) => o.numero), [`OKA-${unico}`]);
+    assert.equal(r.cuerpo.odooError, `No se muestran: ENU-${unico} (la orden está en USD y el portal solo maneja CLP y UF).`);
+  });
+
   test("un dueño o una llave no la ven (403)", async () => {
     for (const quien of ["clienteA", "llaveA"] as const) {
       assert.equal((await e.pedir(quien, "GET", "/v1/odoo/ordenes-sin-enlazar")).estado, 403, quien);

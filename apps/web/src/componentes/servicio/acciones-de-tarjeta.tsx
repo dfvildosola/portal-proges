@@ -3,7 +3,8 @@
 // servicio, así que cada acción cambia ese estado y la tarjeta cambia de columna sola cuando la
 // acción revalida /servicios. Una acción por tarjeta, a un toque y sin preguntas de «¿seguro?»:
 //   Entró           «Aceptar» y «Rechazar» el pedido del dueño, ahí mismo.
-//   Sin responsable un selector «¿Quién lo lleva?» que guarda al elegir (elegir ya lo confirma).
+//   Sin responsable un selector «¿Quién lo lleva?» que guarda al elegir (elegir ya lo confirma). Si
+//                   ya tiene responsable pero falta confirmarlo (viene de la carga inicial), «Confirmar».
 //   Sin próxima tarea «Nueva tarea»: qué, quién (por defecto el responsable) y para cuándo.
 //   En marcha       «Esperamos a…», discreto: lo principal es la tarea que se muestra.
 //   Esperando       «Ya respondió»: deja de esperar, con un toque.
@@ -14,6 +15,7 @@ import { useState, useTransition } from "react";
 import type { CatalogoServicio, EquipoPersona, ServicioTableroItem } from "@proges/contrato";
 import { ErrorDeFormulario } from "@/componentes/comunes/error-de-formulario";
 import { AccionesDePedido } from "@/componentes/tablero/pedido-por-revisar";
+import { ConfirmarServicio } from "@/componentes/servicio/confirmar-servicio";
 import { FormularioDeTarea } from "@/componentes/tareas/formulario-de-tarea";
 import { Boton, estiloBoton } from "@/componentes/ui/boton";
 import { Dialogo, DialogoContenido, DialogoDisparador, DialogoTitulo } from "@/componentes/ui/dialogo";
@@ -81,11 +83,11 @@ function accionesSegunColumna({ servicio, columna, personas, catalogo }: Datos):
   switch (columna) {
     case "entro":
       return servicio.pedido ? <AccionesDePedido pedido={servicio.pedido} catalogo={catalogo} personas={personas} /> : null;
-    case "sinResponsable":
-      return (
+    case "sinResponsable": {
+      const selector = (
         <CambiarResponsable
           servicioId={servicio.id}
-          responsableId={null}
+          responsableId={servicio.responsable?.id ?? null}
           personas={personas}
           deshabilitado={false}
           compacto
@@ -94,6 +96,18 @@ function accionesSegunColumna({ servicio, columna, personas, catalogo }: Datos):
           className="min-w-0 flex-1"
         />
       );
+      // Ya tiene a alguien pero falta confirmarlo: «Confirmar» a un toque. Elegir a otra persona en
+      // el selector también lo confirma (la API lo hace al cambiar el responsable).
+      if (servicio.responsable && servicio.porConfirmar) {
+        return (
+          <>
+            <ConfirmarServicio servicioId={servicio.id} compacto />
+            {selector}
+          </>
+        );
+      }
+      return selector;
+    }
     case "sinProximaTarea":
       return <NuevaTareaDelServicio servicio={servicio} personas={personas} />;
     case "enMarcha":

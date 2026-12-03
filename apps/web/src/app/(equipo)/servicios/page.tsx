@@ -3,7 +3,8 @@
 // pasa a la API, que es la que filtra y la que decide la columna de cada servicio.
 //
 // Lo de Odoo (los presupuestos enviados y confirmados sin servicio) va en la columna «Entró», en su
-// propio Suspense: si Odoo anda lento, el resto del tablero se ve igual.
+// propio Suspense: si Odoo anda lento, el resto del tablero se ve igual. Con algún filtro puesto no
+// se piden: los filtros son de servicios, y los presupuestos de Odoo todavía no tienen servicio.
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import type {
@@ -91,9 +92,13 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<C
         personas={personas}
         catalogo={catalogo.items}
         odoo={
-          <Suspense fallback={<p className="text-xs text-soft">Cargando presupuestos de Odoo…</p>}>
-            <PresupuestosSinServicio propiedades={propiedades.items} catalogo={catalogo.items} personas={personas} />
-          </Suspense>
+          hayFiltro ? (
+            <p className="text-xs text-soft">Con filtros, los presupuestos de Odoo no se muestran.</p>
+          ) : (
+            <Suspense fallback={<p className="text-xs text-soft">Cargando presupuestos de Odoo…</p>}>
+              <PresupuestosSinServicio propiedades={propiedades.items} catalogo={catalogo.items} personas={personas} />
+            </Suspense>
+          )
         }
       />
     </div>

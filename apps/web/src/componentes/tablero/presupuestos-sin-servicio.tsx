@@ -2,13 +2,15 @@
 // (ADR 0018 y 0019): presupuestos enviados y confirmados que todavía no están enlazados a ningún
 // servicio. Es la lista de «esto se vendió o se está ofreciendo y nadie lo está trabajando».
 //
-// Cada tarjeta lleva el número, el estado, el total y la propiedad que sugiere Odoo, con UNA
-// acción: «Enlazar a «X»» si esa propiedad ya tiene un servicio abierto, o «Abrir servicio» (con
-// el número ya escrito) si no. En los dos casos se termina en la ficha, donde se revisa y se
-// confirma: el portal nunca enlaza solo.
+// Cada tarjeta lleva el número, el estado, el total y la propiedad que sugiere Odoo. Si ninguna
+// propiedad sugerida tiene un servicio abierto, la acción es «Abrir servicio» (con el número ya
+// escrito). Si hay servicios abiertos, un «Enlazar a «Tipo · dirección»» por cada uno (una venta
+// no se enlaza a una administración por error) y «Abrir servicio» queda debajo, discreto. En todos
+// los casos se termina en la ficha, donde se revisa y se confirma: el portal nunca enlaza solo.
 import Link from "next/link";
 import type { CatalogoServicio, EquipoPersona, OrdenesSinEnlazar, OrdenSinEnlazar, PropiedadResumen } from "@proges/contrato";
 import { Monto } from "@/componentes/comunes/monto";
+import { ETIQUETA_TIPO_SERVICIO } from "@/lib/etiquetas";
 import { InsigniasDeOrden } from "@/componentes/orden/insignias-de-orden";
 import { estiloBoton } from "@/componentes/ui/boton";
 import { Tarjeta } from "@/componentes/ui/tarjeta";
@@ -38,7 +40,7 @@ function TarjetaDeOrden({
   personas: EquipoPersona[];
 }) {
   const primera = orden.propiedades[0];
-  const servicio = primera?.serviciosAbiertos[0];
+  const abiertos = orden.propiedades.flatMap((p) => p.serviciosAbiertos.map((servicio) => ({ servicio, propiedad: p })));
   // La lista del tablero trae solo las primeras 100 propiedades: las que sugiere Odoo se suman
   // para que el diálogo pueda dejarlas elegidas.
   const opciones = [...propiedades, ...orden.propiedades.filter((s) => !propiedades.some((p) => p.id === s.id))];
@@ -52,25 +54,27 @@ function TarjetaDeOrden({
         <InsigniasDeOrden estado={orden.estado} />
       </div>
       <span className="text-xs break-words text-soft">{contexto(orden)}</span>
-      <div className="mt-1.5 flex flex-wrap items-start gap-2">
-        {servicio ? (
+      <div className="mt-1.5 flex flex-col items-start gap-1.5">
+        {abiertos.map(({ servicio, propiedad }) => (
           <Link
+            key={servicio.id}
             href={`/servicios/${encodeURIComponent(servicio.id)}?orden=${encodeURIComponent(orden.numero)}`}
             className={cn(estiloBoton({ variante: "contorno", tamano: "compacto" }), "max-w-full")}
           >
-            <span className="min-w-0 truncate">Enlazar a «{servicio.nombre}»</span>
+            <span className="min-w-0 truncate">
+              Enlazar a «{ETIQUETA_TIPO_SERVICIO[servicio.tipo]} · {propiedad.direccion}»
+            </span>
           </Link>
-        ) : (
-          <DialogoAbrirServicio
-            propiedades={opciones}
-            catalogo={catalogo}
-            personas={personas}
-            propiedadInicial={primera?.id}
-            numeroOrden={orden.numero}
-            variante="contorno"
-            tamano="compacto"
-          />
-        )}
+        ))}
+        <DialogoAbrirServicio
+          propiedades={opciones}
+          catalogo={catalogo}
+          personas={personas}
+          propiedadInicial={primera?.id}
+          numeroOrden={orden.numero}
+          variante={abiertos.length > 0 ? "fantasma" : "contorno"}
+          tamano="compacto"
+        />
       </div>
     </Tarjeta>
   );

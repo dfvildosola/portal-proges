@@ -4,7 +4,7 @@
 // estados intermedios. Todo es del equipo: la lectura filtra por espaciosQueLee y cada escritura
 // toma el espacio de la tarea o del servicio donde vive, nunca de la petición.
 import { createRoute, z } from "@hono/zod-openapi";
-import { db, Prisma } from "@proges/db";
+import { db, ORG_PROGES, Prisma } from "@proges/db";
 import { Id, Tarea, TareaCambiar, TareaNueva, TareasConsulta, TareasCreadas, TareasDesdeOrden, TareasRespuesta } from "@proges/contrato";
 import { nuevoRouter } from "../entorno";
 import { ErrorApi } from "../errores";
@@ -142,6 +142,16 @@ tareas.openapi(
 
 const MAX_QUE = 300;
 
+// El responsable si sigue activo en el equipo de Proges; si no (se fue, o ya no es del equipo), nadie.
+async function responsableActivo(responsableId: string | null): Promise<string | null> {
+  if (!responsableId) return null;
+  const r = await db.usuario.findFirst({
+    where: { id: responsableId, organizationId: ORG_PROGES, rol: "EQUIPO", activo: true },
+    select: { id: true },
+  });
+  return r ? r.id : null;
+}
+
 tareas.openapi(
   createRoute({
     method: "post",
@@ -149,7 +159,7 @@ tareas.openapi(
     tags: ["Tareas"],
     summary: "Volver tareas las líneas de la orden",
     description:
-      "Solo el equipo. De 1 a 50 líneas de la orden de Odoo del servicio se vuelven tareas, todas o ninguna. El texto de cada tarea es el de su línea («ADMP-500 Gestión de desalojos»). Sin `responsableId` va el responsable del servicio; `null` es sin responsable. Responde 409 si el servicio está cerrado, si es una obra (sus partidas se trabajan con su avance y su recepción) o si una línea ya tiene una tarea abierta (dice cuál); 404 si una línea no es de la orden de este servicio; 400 si una línea ya no está en Odoo o un responsable no es del equipo.",
+      "Solo el equipo. De 1 a 50 líneas de la orden de Odoo del servicio se vuelven tareas, todas o ninguna. El texto de cada tarea es el de su línea («ADMP-500 Gestión de desalojos»). Sin `responsableId` va el responsable del servicio; `null` es sin responsable. Si el responsable del servicio ya no está activo en el equipo, la tarea queda sin responsable. Responde 409 si el servicio está cerrado, si su orden está cancelada en Odoo, si es una obra (sus partidas se trabajan con su avance y su recepción) o si una línea ya tiene una tarea abierta (dice cuál); 404 si una línea no es de la orden de este servicio; 400 si una línea ya no está en Odoo o un responsable no es del equipo.",
     request: { params: ParamId, body: { content: { "application/json": { schema: TareasDesdeOrden } }, required: true } },
     responses: { 201: json(TareasCreadas, "Las tareas creadas."), ...errores(400, 401, 403, 404, 409) },
   }),
@@ -172,12 +182,18 @@ tareas.openapi(
     const ids = pedidas.map((t) => t.partidaId);
     if (new Set(ids).size !== ids.length) throw new ErrorApi(400, "Una misma línea viene dos veces.");
     for (const responsableId of new Set(pedidas.map((t) => t.responsableId))) await exigirResponsableValido(responsableId);
+    // El responsable del servicio puede haberse ido del equipo: si ya no es válido, la tarea queda sin responsable.
+    const responsablePorDefecto = await responsableActivo(servicio.responsableId);
 
     const creadas = await db.$transaction(async (tx) => {
       // Primero se bloquean las líneas, como un candado en cada una (igual que al desenlazar la
       // orden): si dos lotes piden la misma línea a la vez, el segundo espera al primero y recién
       // entonces ve su tarea abierta, así que no se duplica.
       await tx.$queryRaw`SELECT id FROM "Partida" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+      const ordenDelServicio = await tx.ordenDueno.findUnique({ where: { servicioEnCursoId: id }, select: { estado: true } });
+      if (ordenDelServicio?.estado === "CANCELADA") {
+        throw new ErrorApi(409, "La orden está cancelada en Odoo: sus líneas ya no son trabajo por hacer.");
+      }
       const lineas = await tx.partida.findMany({
         where: { id: { in: ids } },
         select: {
@@ -216,7 +232,7 @@ tareas.openapi(
               partidaId: linea.id,
               que,
               // Sin valor, el responsable del servicio; un null explícito es «sin responsable».
-              responsableId: pedida.responsableId === undefined ? servicio.responsableId : pedida.responsableId,
+              responsableId: pedida.responsableId === undefined ? responsablePorDefecto : pedida.responsableId,
               vence: pedida.vence ? fechaDesdeISO(pedida.vence) : null,
               creadaPorId: persona.usuario.id,
             },
@@ -253,7 +269,7 @@ tareas.openapi(
 
     const previa = await db.tarea.findUnique({
       where: { id },
-      select: { organizationId: true, esRevision: true, servicioEnCurso: { select: { estado: true } } },
+      select: { organizationId: true, esRevision: true, partidaId: true, servicioEnCurso: { select: { estado: true } } },
     });
     const orgId = await espacioParaEscribirEn(quien, previa?.organizationId);
     // La tarea de revisión de un pedido la cierra el pedido, no una persona a mano.
@@ -268,16 +284,38 @@ tareas.openapi(
     // El filtro por estado evita pisar el cambio de otra persona: marcar solo sirve si sigue
     // abierta, deshacer solo si sigue hecha, y editar solo si no está hecha.
     const { hecha } = cambio;
-    const { count } = await db.tarea.updateMany({
-      where: { id, organizationId: orgId, hechaEl: hecha === false ? { not: null } : null },
-      data: {
-        ...(cambio.que !== undefined ? { que: cambio.que } : {}),
-        ...(cambio.responsableId !== undefined ? { responsableId: cambio.responsableId } : {}),
-        ...(cambio.vence !== undefined ? { vence: cambio.vence ? fechaDesdeISO(cambio.vence) : null } : {}),
-        ...(hecha === true ? { hechaEl: new Date(), hechaPorId: persona.usuario.id } : {}),
-        ...(hecha === false ? { hechaEl: null, hechaPorId: null } : {}),
-      },
-    });
+    const cambiar = (cliente: Prisma.TransactionClient | typeof db) =>
+      cliente.tarea.updateMany({
+        where: { id, organizationId: orgId, hechaEl: hecha === false ? { not: null } : null },
+        data: {
+          ...(cambio.que !== undefined ? { que: cambio.que } : {}),
+          ...(cambio.responsableId !== undefined ? { responsableId: cambio.responsableId } : {}),
+          ...(cambio.vence !== undefined ? { vence: cambio.vence ? fechaDesdeISO(cambio.vence) : null } : {}),
+          ...(hecha === true ? { hechaEl: new Date(), hechaPorId: persona.usuario.id } : {}),
+          ...(hecha === false ? { hechaEl: null, hechaPorId: null } : {}),
+        },
+      });
+    // Reabrir la tarea de una línea del presupuesto: una línea no puede quedar con dos tareas
+    // abiertas. Se bloquea la línea (igual que el lote) y se mira que no haya otra abierta.
+    const partidaId = previa.partidaId;
+    const { count } =
+      hecha === false && partidaId
+        ? await db.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "Partida" WHERE id = ${partidaId} FOR UPDATE`;
+            const otra = await tx.tarea.findFirst({
+              where: { partidaId, hechaEl: null, id: { not: id } },
+              select: { que: true, responsable: { select: { nombre: true } } },
+            });
+            if (otra) {
+              const deQuien = otra.responsable ? `de ${otra.responsable.nombre}` : "sin responsable";
+              throw new ErrorApi(
+                409,
+                `Esta línea del presupuesto ya tiene otra tarea abierta: «${otra.que}» (${deQuien}). Márcala hecha o bórrala antes de reabrir esta.`,
+              );
+            }
+            return cambiar(tx);
+          })
+        : await cambiar(db);
     if (count !== 1) {
       throw new ErrorApi(
         409,
@@ -316,7 +354,7 @@ tareas.openapi(
     const previa = await db.tarea.findUnique({ where: { id }, select: { organizationId: true, esRevision: true } });
     const orgId = await espacioParaEscribirEn(quien, previa?.organizationId);
     if (previa?.esRevision) {
-      throw new ErrorApi(409, "Esta tarea la abrió un pedido: se resuelve aceptándolo o rechazándolo en Pedidos.");
+      throw new ErrorApi(409, "Esta tarea la abrió un pedido: se resuelve aceptándolo o rechazándolo en la columna «Entró» de Servicios.");
     }
     const { count } = await db.tarea.deleteMany({ where: { id, organizationId: orgId, hechaEl: null } });
     if (count !== 1) throw new ErrorApi(409, "Una tarea hecha no se borra: deshazla antes.");

@@ -36,7 +36,9 @@ const ADMIN = orden(1, "TA", [
 const OTRA = orden(2, "TB", [linea(11, 0, null, "ADMP-900", "Línea de otro servicio", 10_000)]);
 const OBRA = orden(3, "TO", [linea(21, 0, "Cocina", "RR-102", "Pintura de muros", 300_000)], ["Cocina"]);
 const CERRADA = orden(4, "TC", [linea(31, 0, null, "ADMP-700", "Línea de un servicio cerrado", 10_000)]);
-const enOdoo = new Map([ADMIN, OTRA, OBRA, CERRADA].map((o) => [o.numero, o]));
+const SALIDA = orden(5, "TS", [linea(41, 0, null, "ADMP-410", "Línea con responsable que se fue", 10_000)]);
+const ANULADA = orden(6, "TX", [linea(51, 0, null, "ADMP-420", "Línea de una orden cancelada", 10_000)]);
+const enOdoo = new Map([ADMIN, OTRA, OBRA, CERRADA, SALIDA, ANULADA].map((o) => [o.numero, o]));
 
 let e: Escenario;
 let catalogoId: string;
@@ -45,6 +47,8 @@ let servicioId: string; // ADMINISTRACION que lleva la jefatura
 let otroId: string;
 let obraId: string;
 let cerradoId: string;
+let salidaId: string;
+let anuladaId: string;
 let lineas: Record<string, string>; // código → id de la partida (del servicio principal)
 
 const nuevoServicio = (tipo: "ADMINISTRACION" | "OBRA", extra: object = {}) =>
@@ -88,6 +92,10 @@ before(async () => {
   await enlazar(obraId, OBRA.numero);
   await enlazar(cerradoId, CERRADA.numero);
   await db.servicioEnCurso.update({ where: { id: cerradoId }, data: { estado: "TERMINADO" } });
+  salidaId = await nuevoServicio("ADMINISTRACION", { responsableId: e.ids.jefatura });
+  anuladaId = await nuevoServicio("ADMINISTRACION", { responsableId: e.ids.jefatura });
+  await enlazar(salidaId, SALIDA.numero);
+  await enlazar(anuladaId, ANULADA.numero);
   lineas = Object.fromEntries(
     await Promise.all(["ADMP-500", "ADMP-300", "SC-600", "ADMP-100"].map(async (c) => [c, await partidaDe(servicioId, c)] as const)),
   );
@@ -176,6 +184,43 @@ describe("tareas desde las líneas de la orden", () => {
     const r = await lote(servicioId, [{ partidaId: lineas["SC-600"] }]);
     assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
     assert.equal(await abiertas(lineas["SC-600"]), 1);
+  });
+
+  test("deshacer una tarea cuya línea ya tiene otra abierta responde 409 y dice cuál; sin la otra, sí se reabre", async () => {
+    // SC-600: la primera tarea quedó hecha en la prueba anterior y la segunda (abierta) la creó el lote.
+    const hecha = await db.tarea.findFirstOrThrow({ where: { partidaId: lineas["SC-600"], hechaEl: { not: null } } });
+    const abierta = await db.tarea.findFirstOrThrow({ where: { partidaId: lineas["SC-600"], hechaEl: null } });
+    const r = await e.pedir("equipo", "PATCH", `/v1/tareas/${hecha.id}`, { hecha: false });
+    assert.equal(r.estado, 409, JSON.stringify(r.cuerpo));
+    assert.match(r.cuerpo.error.mensaje, /Esta línea del presupuesto ya tiene otra tarea abierta: «SC-600 .*» \(de jefatura[^)]*\)\. Márcala hecha o bórrala antes de reabrir esta\./);
+    assert.equal(await abiertas(lineas["SC-600"]), 1);
+    assert.notEqual((await db.tarea.findUniqueOrThrow({ where: { id: hecha.id } })).hechaEl, null);
+    // Cerrada la otra, la primera se puede reabrir.
+    assert.equal((await e.pedir("equipo", "PATCH", `/v1/tareas/${abierta.id}`, { hecha: true })).estado, 200);
+    const ok = await e.pedir("equipo", "PATCH", `/v1/tareas/${hecha.id}`, { hecha: false });
+    assert.equal(ok.estado, 200, JSON.stringify(ok.cuerpo));
+    assert.equal(ok.cuerpo.hecha, false);
+    assert.equal(await abiertas(lineas["SC-600"]), 1);
+  });
+
+  test("si el responsable del servicio ya no está activo, la tarea queda sin responsable (sin error)", async () => {
+    await db.usuario.update({ where: { id: e.ids.jefatura }, data: { activo: false } });
+    try {
+      const r = await lote(salidaId, [{ partidaId: await partidaDe(salidaId, "ADMP-410") }]);
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo.tareas[0].responsable, null);
+    } finally {
+      await db.usuario.update({ where: { id: e.ids.jefatura }, data: { activo: true } });
+    }
+  });
+
+  test("una orden cancelada en Odoo responde 409 y no crea tareas", async () => {
+    const partidaId = await partidaDe(anuladaId, "ADMP-420");
+    await db.ordenDueno.update({ where: { servicioEnCursoId: anuladaId }, data: { estado: "CANCELADA" } });
+    const r = await lote(anuladaId, [{ partidaId }]);
+    assert.equal(r.estado, 409, JSON.stringify(r.cuerpo));
+    assert.match(r.cuerpo.error.mensaje, /La orden está cancelada en Odoo: sus líneas ya no son trabajo por hacer\./);
+    assert.equal(await abiertas(partidaId), 0);
   });
 
   test("una obra responde 409: sus partidas se trabajan con avance y recepción", async () => {

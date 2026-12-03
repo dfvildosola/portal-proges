@@ -81,6 +81,11 @@ async function leerVivas(odoo: Odoo): Promise<Lectura> {
   const saltadas: string[] = [];
   for (const o of crudas) {
     try {
+      // Los borradores y las canceladas no se muestran, así que tampoco se avisa de ellas: el
+      // estado se mira antes de traducir lo demás (moneda, facturación…). Un estado que el portal
+      // no conoce sí avisa: no se sabe si se mostraría.
+      const estado = estadoDeOrden(o.estado);
+      if (estado !== "ENVIADO" && estado !== "CONFIRMADA") continue;
       vivas.push(traducir(o));
     } catch (e) {
       saltadas.push(`${o.numero} (${motivoDe(e)})`);
@@ -93,7 +98,7 @@ export async function ordenesSinEnlazar(odoo: Odoo, quien: Quien): Promise<contr
   const lectura = await leerVivas(odoo);
   if (lectura.caido) return { items: [], odooError: lectura.mensaje };
   const { aviso } = lectura;
-  const vivas = lectura.vivas.filter((o) => o.estado === "ENVIADO" || o.estado === "CONFIRMADA");
+  const { vivas } = lectura;
 
   // Las que ya cuelgan de un servicio, en cualquier espacio: una orden se enlaza una sola vez.
   const enlazadas = new Set(
