@@ -340,6 +340,9 @@ export const ServicioTableroItem = z
     pedido: PedidoEquipo.nullable().meta({
       description: "El pedido del dueño que falta aceptar o rechazar, para hacerlo en la misma tarjeta. null en los servicios que no están por revisar.",
     }),
+    numeroOrden: z.string().nullable().meta({
+      description: "El número de la orden de venta de Odoo enlazada («S00053»), para reconocer en el tablero el presupuesto que se abrió. null si no tiene.",
+    }),
     abiertoEl: FechaISO,
   })
   .meta({

@@ -94,6 +94,7 @@ describe("tablero e inicio", () => {
       tareasPendientes: 0,
       proximaTarea: null,
       pedido: null,
+      numeroOrden: null,
       abiertoEl: "2026-11-01",
       ...cambios,
     },

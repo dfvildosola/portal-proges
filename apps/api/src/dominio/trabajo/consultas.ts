@@ -43,7 +43,12 @@ export async function filasDelTablero(orgIds: string[], filtro: FiltroTablero, h
         ? { responsableId: filtro.responsable === "sin" ? null : filtro.responsable }
         : {}),
     },
-    select: { ...seleccionFila, tareas: { select: seleccionTareaDelTablero }, solicitud: { select: seleccionPedido } },
+    select: {
+      ...seleccionFila,
+      tareas: { select: seleccionTareaDelTablero },
+      solicitud: { select: seleccionPedido },
+      orden: { select: { numero: true } },
+    },
   });
   const clienteDe = await clientesPorId(servicios.map((s) => s.organizationId));
   return servicios.map((s) => ({

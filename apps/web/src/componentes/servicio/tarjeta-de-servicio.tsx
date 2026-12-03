@@ -2,7 +2,8 @@
 // Tocar cualquier parte de la tarjeta abre la ficha: el enlace es el título, estirado sobre toda
 // la tarjeta (`after:absolute after:inset-0`). Un botón no puede ir dentro de un enlace, por eso la
 // fila de acciones de abajo va aparte, encima del enlace (acciones-de-tarjeta.tsx).
-//   Título    «Tipo · Dirección».
+//   Título    «Tipo · Dirección», y el número de la orden de Odoo si tiene («S00053»): sin él, el
+//             presupuesto que se abrió desde «Entró» no se reconoce en el tablero (Diego, 2026-12-03).
 //   Contexto  depende de la columna: en «Entró», qué pidió el dueño y quién; en «Sin responsable»
 //             y «Sin próxima tarea», de qué servicio se trata; en «En marcha», la próxima tarea
 //             con su responsable y su fecha (en rojo si ya se pasó) y cuántas más quedan; en
@@ -126,6 +127,12 @@ export function TarjetaDeServicio({
         className="rounded-[10px] text-[13px] font-bold break-words outline-none after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:ring-2 focus-visible:after:ring-ink/40"
       >
         {ETIQUETA_TIPO_SERVICIO[servicio.tipo]} · {servicio.propiedad.direccion}
+        {servicio.numeroOrden && (
+          <>
+            {" "}
+            <span className="font-mono text-[11px] font-normal text-soft">{servicio.numeroOrden}</span>
+          </>
+        )}
       </Link>
       <Contexto servicio={servicio} columna={columna} />
       <AccionesDeTarjeta servicio={servicio} columna={columna} personas={personas} catalogo={catalogo} tituloId={tituloId} />

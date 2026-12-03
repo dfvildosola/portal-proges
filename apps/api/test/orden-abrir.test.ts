@@ -145,6 +145,11 @@ describe("abrir el servicio desde la orden", () => {
     const vista = await e.pedir("equipo", "GET", `/v1/servicios/${s.id}/orden`);
     assert.equal(vista.cuerpo.orden.numero, o.numero);
     assert.equal(vista.cuerpo.orden.lineas.length, 5);
+    // En el tablero, la tarjeta del servicio lleva el número de la orden para reconocerla.
+    const tablero = await e.pedir("equipo", "GET", "/v1/servicios?vista=tablero");
+    assert.equal(tablero.estado, 200, JSON.stringify(tablero.cuerpo));
+    const tarjeta = tablero.cuerpo.sinResponsable.find((i: { id: string }) => i.id === s.id);
+    assert.equal(tarjeta?.numeroOrden, o.numero);
   });
 
   test("la bandeja sugiere por la plata cuando el lector la trae y por cantidad de líneas cuando no", async () => {

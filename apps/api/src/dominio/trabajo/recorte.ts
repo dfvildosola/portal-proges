@@ -118,7 +118,8 @@ export function filaParaEquipo(s: FilaDeServicio, hoy: Date, cliente: NombreDeCl
 // «por revisar» y «por confirmar», que un dueño o una llave nunca deben ver. Por eso no hay una
 // versión «…Dueno» de esta función.
 export function itemDelTablero(
-  s: FilaDeServicio,
+  // `orden`: la de Odoo enlazada, para mostrar su número en la tarjeta (solo la pide el tablero).
+  s: FilaDeServicio & { orden?: { numero: string } | null },
   hoy: Date,
   cliente: NombreDeCliente,
   tareas: readonly TareaDelTableroDeBase[],
@@ -154,6 +155,7 @@ export function itemDelTablero(
       : null,
     // Solo el pedido que falta aceptar o rechazar: en la tarjeta de «Entró» se resuelve ahí mismo.
     pedido: s.porRevisar && pedido && pedido.estado === "NUEVA" ? pedidoParaEquipo(pedido, cliente) : null,
+    numeroOrden: s.orden?.numero ?? null,
     abiertoEl: aFechaISO(s.abiertoEl),
   };
 }
